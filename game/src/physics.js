@@ -1,10 +1,10 @@
-// 2.5D Ball physics: rolling friction, lofted arc, post bounces, net containment, and goal detection.
+// 2.5D Ball physics: rolling friction, lofted arc, post bounces, net containment, corner & goal detection.
 
 import { PITCH, getGoalPosts } from './pitch.js';
 
 const GRAVITY = 560;
-const GROUND_DRAG = 1.48;
-const AIR_DRAG = 0.26;
+const GROUND_DRAG = 1.44;
+const AIR_DRAG = 0.25;
 const BOUNCE_RESTITUTION = 0.56;
 const POST_RESTITUTION = 0.82;
 const BOARD_RESTITUTION = 0.68;
@@ -17,7 +17,7 @@ export function createBall() {
     vx: 0,
     vy: 0,
     vz: 0,
-    radius: 8.5,
+    radius: 9.4,
     spin: 0,
     rotation: 0,
     ownerId: null,
@@ -26,6 +26,8 @@ export function createBall() {
     kickLockTimer: 0,
     passTargetId: null,
     isShot: false,
+    isThroughBall: false,
+    throughBallTarget: null,
     trail: [],
   };
 }
@@ -42,10 +44,19 @@ export function resetBall(ball) {
   ball.kickLockTimer = 0;
   ball.passTargetId = null;
   ball.isShot = false;
+  ball.isThroughBall = false;
+  ball.throughBallTarget = null;
   ball.trail.length = 0;
 }
 
-export function launchBall(ball, vx, vy, vz, player, { isShot = false, passTargetId = null } = {}) {
+export function launchBall(
+  ball,
+  vx,
+  vy,
+  vz,
+  player,
+  { isShot = false, isThroughBall = false, passTargetId = null, throughBallTarget = null } = {}
+) {
   ball.ownerId = null;
   ball.vx = vx;
   ball.vy = vy;
@@ -55,7 +66,9 @@ export function launchBall(ball, vx, vy, vz, player, { isShot = false, passTarge
   ball.kickLockTimer = 0.16;
   ball.passTargetId = passTargetId;
   ball.isShot = isShot;
-  ball.spin = (vx * 0.014) + (vy * 0.008);
+  ball.isThroughBall = isThroughBall;
+  ball.throughBallTarget = throughBallTarget;
+  ball.spin = vx * 0.014 + vy * 0.008;
 }
 
 export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
@@ -65,21 +78,22 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
 
   // Track high-speed trail for visual readability
   const speed = Math.hypot(ball.vx, ball.vy);
-  if (speed > 210 || ball.z > 6) {
+  if (speed > 195 || ball.z > 5) {
     ball.trail.push({
       x: ball.x,
       y: ball.y,
       z: ball.z,
-      alpha: Math.min(0.85, (speed - 140) / 520 + ball.z * 0.015),
+      alpha: Math.min(0.9, (speed - 120) / 480 + ball.z * 0.016),
       isShot: ball.isShot,
+      isThroughBall: ball.isThroughBall,
     });
-    if (ball.trail.length > 14) ball.trail.shift();
+    if (ball.trail.length > 16) ball.trail.shift();
   } else if (ball.trail.length > 0) {
     ball.trail.shift();
   }
 
   for (let i = ball.trail.length - 1; i >= 0; i--) {
-    ball.trail[i].alpha -= dt * 3.1;
+    ball.trail[i].alpha -= dt * 2.9;
     if (ball.trail[i].alpha <= 0) {
       ball.trail.splice(i, 1);
     }
@@ -121,6 +135,8 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
     ball.vx = 0;
     ball.vy = 0;
     ball.isShot = false;
+    ball.isThroughBall = false;
+    ball.throughBallTarget = null;
     ball.passTargetId = null;
   }
 
@@ -149,16 +165,14 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
   }
 
   const inGoalMouthY =
-    ball.y > PITCH.goalTop + ball.radius * 0.5 &&
-    ball.y < PITCH.goalBottom - ball.radius * 0.5;
+    ball.y > PITCH.goalTop + ball.radius * 0.45 &&
+    ball.y < PITCH.goalBottom - ball.radius * 0.45;
 
   // Check goals BEFORE clamping left/right endlines
   if (allowScoring && inGoalMouthY) {
-    // Blue scores in left goal (Red's goal)
     if (ball.x < PITCH.left - ball.radius * 0.45 && ball.z <= PITCH.crossbarHeight + 4) {
       return 'blue';
     }
-    // Red scores in right goal (Blue's goal)
     if (ball.x > PITCH.right + ball.radius * 0.45 && ball.z <= PITCH.crossbarHeight + 4) {
       return 'red';
     }
@@ -207,7 +221,7 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
     return null;
   }
 
-  // Touchline & endline soft bounce (keeps 5v5 arcade play continuous and fast)
+  // Touchline soft bounce (keeps 5v5 arcade play continuous and fast)
   if (ball.y < PITCH.top + ball.radius) {
     ball.y = PITCH.top + ball.radius;
     ball.vy = Math.abs(ball.vy) * BOARD_RESTITUTION;
@@ -218,8 +232,14 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
     ball.vx *= 0.9;
   }
 
+  // Endlines outside goal mouth: if defender/GK put ball out over own goal line -> Corner Kick!
   if (!inGoalMouthY || ball.z > PITCH.crossbarHeight + 4) {
     if (ball.x < PITCH.left + ball.radius) {
+      if (allowScoring && !inGoalMouthY && ball.lastTouchTeam === 'red' && callbacks?.onCorner) {
+        const cy = ball.y < PITCH.cy ? PITCH.top + 8 : PITCH.bottom - 8;
+        callbacks.onCorner({ team: 'blue', x: PITCH.left + 8, y: cy });
+        return null;
+      }
       ball.x = PITCH.left + ball.radius;
       ball.vx = Math.abs(ball.vx) * BOARD_RESTITUTION;
       ball.vy *= 0.9;
@@ -227,6 +247,11 @@ export function updateBallPhysics(ball, dt, allowScoring, callbacks) {
         callbacks.onPostHit({ x: PITCH.left, y: ball.y, side: 'left' });
       }
     } else if (ball.x > PITCH.right - ball.radius) {
+      if (allowScoring && !inGoalMouthY && ball.lastTouchTeam === 'blue' && callbacks?.onCorner) {
+        const cy = ball.y < PITCH.cy ? PITCH.top + 8 : PITCH.bottom - 8;
+        callbacks.onCorner({ team: 'red', x: PITCH.right - 8, y: cy });
+        return null;
+      }
       ball.x = PITCH.right - ball.radius;
       ball.vx = -Math.abs(ball.vx) * BOARD_RESTITUTION;
       ball.vy *= 0.9;

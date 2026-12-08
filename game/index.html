@@ -3,35 +3,60 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pitch Fever — 5v5 Arcade Soccer</title>
+  <title>Pitch Fever: Winter Cup — tournament, penalties &amp; through-balls, first to 3</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%230f172a' stroke-width='3'/%3E%3Cpolygon points='16,9 22,13.5 19.7,20.5 12.3,20.5 10,13.5' fill='%230f172a'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <main id="stage" class="stage">
-    <canvas id="game-canvas" width="1280" height="800" aria-label="Pitch Fever soccer match"></canvas>
+    <canvas id="game-canvas" width="1280" height="800" aria-label="Pitch Fever: Winter Cup soccer match"></canvas>
 
     <!-- Start / Title Overlay -->
     <section id="menu-overlay" class="overlay" aria-modal="true" role="dialog">
       <div class="card menu-card">
         <div class="badge-row">
-          <span class="pill pill-red">CRIMSON FC</span>
-          <span class="pill-vs">5v5 CUP</span>
-          <span class="pill pill-blue">AZURE UTD</span>
+          <span class="pill pill-red">REDCREST FC</span>
+          <span class="pill-vs">WINTER CUP • NIGHT 5v5</span>
+          <span class="pill pill-blue">GLACIER UTD</span>
         </div>
         <h1 class="game-title">PITCH FEVER</h1>
-        <p class="subtitle">Fast 5v5 arcade soccer &bull; 2:00 match or first to 3 goals</p>
+        <div class="cup-ribbon">WINTER CUP EDITION</div>
+        <p class="subtitle">Floodlight 5v5 soccer &bull; tournament, penalties, set pieces &amp; through-balls &bull; first to 3</p>
 
         <div class="controls-grid">
           <div class="ctrl"><kbd>WASD</kbd> / <kbd>Arrows</kbd><span>Move &amp; Aim</span></div>
-          <div class="ctrl"><kbd>Shift</kbd><span>Sprint (uses stamina)</span></div>
-          <div class="ctrl"><kbd>Space</kbd> / <kbd>X</kbd><span>Lead Pass / Tackle</span></div>
-          <div class="ctrl"><kbd>Z</kbd><span>Shoot (hold for rising power)</span></div>
-          <div class="ctrl"><kbd>P</kbd><span>Pause Match</span></div>
-          <div class="ctrl"><kbd>M</kbd><span>Mute / Unmute Audio</span></div>
+          <div class="ctrl"><kbd>Shift</kbd><span>Sprint (stamina)</span></div>
+          <div class="ctrl"><kbd>X</kbd> / <kbd>Space</kbd><span>Lead Pass / Tackle</span></div>
+          <div class="ctrl"><kbd>C</kbd> / <kbd>E</kbd><span>Through-Ball (open lane)</span></div>
+          <div class="ctrl"><kbd>Z</kbd><span>Shoot (hold for power)</span></div>
+          <div class="ctrl"><kbd>P</kbd> / <kbd>M</kbd><span>Pause / Mute Audio</span></div>
         </div>
 
-        <button id="btn-start" class="btn-primary" type="button">KICK OFF</button>
+        <div class="mode-actions">
+          <button id="btn-start" class="btn-primary" type="button">QUICK MATCH</button>
+          <button id="btn-cup" class="btn-cup" type="button">WINTER CUP</button>
+          <button id="btn-penalties" class="btn-penalty" type="button">PENALTY SHOOTOUT</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tournament Bracket Overlay -->
+    <section id="bracket-overlay" class="overlay hidden" aria-modal="true" role="dialog">
+      <div class="card bracket-card">
+        <div class="bracket-header">
+          <div>
+            <div id="bracket-tag" class="result-tag">8-TEAM KNOCKOUT</div>
+            <h2 id="bracket-title" class="bracket-title">WINTER CUP BRACKET</h2>
+          </div>
+          <div id="bracket-status" class="bracket-status">QUARTER-FINAL NEXT</div>
+        </div>
+
+        <div id="bracket-grid" class="bracket-grid"></div>
+
+        <div class="btn-row">
+          <button id="btn-cup-play" class="btn-primary" type="button">PLAY QUARTER-FINAL</button>
+          <button id="btn-cup-menu" class="btn-secondary" type="button">MAIN MENU</button>
+        </div>
       </div>
     </section>
 
@@ -39,10 +64,11 @@
     <section id="pause-overlay" class="overlay hidden" aria-modal="true" role="dialog">
       <div class="card compact-card">
         <h2>MATCH PAUSED</h2>
-        <p class="subtitle">Press <kbd>P</kbd> to resume or restart the match.</p>
+        <p class="subtitle">Press <kbd>P</kbd> to resume, restart, or return to the Winter Cup menu.</p>
         <div class="btn-row">
           <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
           <button id="btn-pause-restart" class="btn-secondary" type="button">RESTART</button>
+          <button id="btn-pause-menu" class="btn-secondary" type="button">MENU</button>
         </div>
       </div>
     </section>
@@ -51,17 +77,17 @@
     <section id="result-overlay" class="overlay hidden" aria-modal="true" role="dialog">
       <div class="card result-card">
         <div id="result-tag" class="result-tag">FULL TIME</div>
-        <h2 id="result-headline" class="result-headline">CRIMSON FC WINS!</h2>
+        <h2 id="result-headline" class="result-headline">REDCREST FC WINS!</h2>
 
         <div class="final-scoreline">
           <div class="team-col team-red">
-            <span class="team-name">CRIMSON FC</span>
+            <span id="final-name-red" class="team-name">REDCREST FC</span>
             <span id="final-score-red" class="big-score">0</span>
           </div>
           <div class="score-dash">&ndash;</div>
           <div class="team-col team-blue">
             <span id="final-score-blue" class="big-score">0</span>
-            <span class="team-name">AZURE UTD</span>
+            <span id="final-name-blue" class="team-name">GLACIER UTD</span>
           </div>
         </div>
 
@@ -77,6 +103,11 @@
             <span id="stat-passes-blue">0</span>
           </div>
           <div class="stat-row">
+            <span id="stat-through-red">0</span>
+            <span class="stat-label">THROUGH-BALLS</span>
+            <span id="stat-through-blue">0</span>
+          </div>
+          <div class="stat-row">
             <span id="stat-poss-red">50%</span>
             <span class="stat-label">POSSESSION</span>
             <span id="stat-poss-blue">50%</span>
@@ -89,7 +120,11 @@
         </div>
 
         <p id="result-clock-note" class="subtitle"></p>
-        <button id="btn-restart" class="btn-primary" type="button">PLAY AGAIN</button>
+        <div class="btn-row">
+          <button id="btn-restart" class="btn-primary" type="button">PLAY AGAIN</button>
+          <button id="btn-result-bracket" class="btn-cup hidden" type="button">CUP BRACKET</button>
+          <button id="btn-result-menu" class="btn-secondary" type="button">MENU</button>
+        </div>
       </div>
     </section>
   </main>

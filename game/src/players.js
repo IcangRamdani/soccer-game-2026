@@ -1,26 +1,26 @@
-// 5v5 Squad definitions, player kinematics, stamina, dribbling, lead passing, shooting, and auto-switch.
+// 5v5 Squad definitions, player kinematics, stamina, dribbling, lead passes, through-balls, shots, and auto-switch.
 
-import { PITCH, clampPlayerToField, getGoalCenter } from './pitch.js';
+import { PITCH, clampPlayerToField, getGoalCenter, isInsidePenaltyBox } from './pitch.js';
 import { launchBall } from './physics.js';
 
 export const PLAYER_RADIUS = 15;
-const BASE_SPEED = 188;
-const SPRINT_SPEED = 272;
-const GK_SPEED = 205;
+const BASE_SPEED = 190;
+const SPRINT_SPEED = 278;
+const GK_SPEED = 210;
 
 const RED_ROSTER = [
   { role: 'GK',  num: 1,  hx: -0.92, hy: 0.00, hair: '#2c1e16', skin: '#f1c29b' },
-  { role: 'DEF', num: 4,  hx: -0.56, hy: 0.00, hair: '#1e1b18', skin: '#c68642' },
-  { role: 'MID', num: 7,  hx: -0.24, hy: -0.44, hair: '#5a3825', skin: '#f3cfb3' },
-  { role: 'MID', num: 10, hx: -0.24, hy: 0.44, hair: '#18181b', skin: '#e0ac69' },
+  { role: 'DEF', num: 4,  hx: -0.58, hy: 0.00, hair: '#1e1b18', skin: '#c68642' },
+  { role: 'MID', num: 7,  hx: -0.24, hy: -0.46, hair: '#5a3825', skin: '#f3cfb3' },
+  { role: 'MID', num: 10, hx: -0.24, hy: 0.46, hair: '#18181b', skin: '#e0ac69' },
   { role: 'FWD', num: 9,  hx: -0.05, hy: 0.00, hair: '#7c2d12', skin: '#f5d0b5' },
 ];
 
 const BLUE_ROSTER = [
   { role: 'GK',  num: 1,  hx: 0.92, hy: 0.00, hair: '#3b2416', skin: '#e6b895' },
-  { role: 'DEF', num: 3,  hx: 0.56, hy: 0.00, hair: '#1c1917', skin: '#8d5524' },
-  { role: 'MID', num: 6,  hx: 0.24, hy: -0.44, hair: '#78350f', skin: '#f1c29b' },
-  { role: 'MID', num: 8,  hx: 0.24, hy: 0.44, hair: '#27272a', skin: '#d49a6a' },
+  { role: 'DEF', num: 3,  hx: 0.58, hy: 0.00, hair: '#1c1917', skin: '#8d5524' },
+  { role: 'MID', num: 6,  hx: 0.24, hy: -0.46, hair: '#78350f', skin: '#f1c29b' },
+  { role: 'MID', num: 8,  hx: 0.24, hy: 0.46, hair: '#27272a', skin: '#d49a6a' },
   { role: 'FWD', num: 11, hx: 0.14, hy: 0.00, hair: '#1f2937', skin: '#f3cfb3' },
 ];
 
@@ -57,6 +57,7 @@ function makePlayer(id, team, spec) {
     stamina: 100,
     exhausted: false,
     sprinting: false,
+    sprintBoostTimer: 0,
     stridePhase: Math.random() * Math.PI * 2,
     tackleCooldown: 0,
     stealImmunity: 0,
@@ -92,6 +93,7 @@ export function resetFormation(players, kickoffTeam = 'red') {
     p.stamina = 100;
     p.exhausted = false;
     p.sprinting = false;
+    p.sprintBoostTimer = 0;
     p.tackleCooldown = 0;
     p.stealImmunity = 0;
     p.kickAnim = 0;
@@ -111,17 +113,14 @@ export function getPlayerById(players, id) {
 }
 
 export function selectActiveHumanPlayer(players, ball, currentId) {
-  // Always control whoever on red currently has the ball
   const owner = getPlayerById(players, ball.ownerId);
   if (owner && owner.team === 'red') return owner.id;
 
-  // If a pass is traveling to a red teammate, switch straight to them
   if (ball.passTargetId !== null) {
     const receiver = getPlayerById(players, ball.passTargetId);
     if (receiver && receiver.team === 'red') return receiver.id;
   }
 
-  // Otherwise auto-switch to the nearest red outfield player (with slight hysteresis)
   let best = null;
   let bestScore = Infinity;
   for (const p of players) {
@@ -150,18 +149,16 @@ export function findBestPassTarget(passer, players, aimX, aimY) {
     const dx = mate.x - passer.x;
     const dy = mate.y - passer.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 40 || dist > 620) continue;
+    if (dist < 40 || dist > 640) continue;
 
     const ux = dx / dist;
     const uy = dy / dist;
-    const align = ux * dirX + uy * dirY; // -1..1
+    const align = ux * dirX + uy * dirY;
 
-    // Prefer teammates in the aimed direction and forward toward opponent goal
     const forwardBonus = passer.team === 'red' ? (dx > 0 ? 0.28 : -0.1) : (dx < 0 ? 0.28 : -0.1);
     const gkPenalty = mate.role === 'GK' ? -0.65 : 0;
     const distScore = 1 - Math.abs(dist - 220) / 480;
 
-    // Penalize if an opponent stands directly in the passing lane
     let blockedPenalty = 0;
     for (const opp of players) {
       if (opp.team === passer.team) continue;
@@ -183,17 +180,110 @@ export function findBestPassTarget(passer, players, aimX, aimY) {
   return best;
 }
 
+// Through-ball: compute an open-space lead point ahead of the best forward-running teammate
+export function findBestThroughBallTarget(passer, players, aimX, aimY) {
+  const attackDir = passer.team === 'red' ? 1 : -1;
+  const aimLen = Math.hypot(aimX, aimY);
+  const dirX = aimLen > 0.15 ? aimX / aimLen : attackDir;
+  const dirY = aimLen > 0.15 ? aimY / aimLen : 0;
+
+  let bestPreview = null;
+  let bestScore = -Infinity;
+
+  for (const mate of players) {
+    if (mate.team !== passer.team || mate.id === passer.id || mate.role === 'GK') continue;
+
+    // Project open space well ahead of the runner toward the attacking channel
+    const leadDist = mate.role === 'FWD' ? 148 : 126;
+    let targetX = mate.x + attackDir * leadDist + mate.vx * 0.22;
+    let targetY = mate.y + mate.vy * 0.28 + (mate.y < PITCH.cy ? 14 : -14);
+
+    // Clamp cleanly into attacking space (outside the 6-yard goal line)
+    const minX = passer.team === 'red' ? PITCH.left + 90 : PITCH.left + 72;
+    const maxX = passer.team === 'red' ? PITCH.right - 72 : PITCH.right - 90;
+    targetX = Math.max(minX, Math.min(maxX, targetX));
+    targetY = Math.max(PITCH.top + 46, Math.min(PITCH.bottom - 46, targetY));
+
+    const dx = targetX - passer.x;
+    const dy = targetY - passer.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 85 || dist > 650) continue;
+
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const align = ux * dirX + uy * dirY;
+    const forwardGain = (targetX - passer.x) * attackDir;
+    if (forwardGain < 35) continue;
+
+    // Reward open space around targetX, targetY (far from defenders)
+    let nearestDef = 220;
+    for (const opp of players) {
+      if (opp.team === passer.team) continue;
+      const od = Math.hypot(opp.x - targetX, opp.y - targetY);
+      if (od < nearestDef) nearestDef = od;
+    }
+
+    const roleBonus = mate.role === 'FWD' ? 0.55 : mate.role === 'MID' ? 0.35 : 0;
+    const spaceBonus = Math.min(1.1, nearestDef / 130);
+    const score = align * 1.55 + (forwardGain / 260) + spaceBonus + roleBonus;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPreview = {
+        teammate: mate,
+        fromX: passer.x,
+        fromY: passer.y,
+        targetX,
+        targetY,
+      };
+    }
+  }
+
+  return bestPreview;
+}
+
+export function performThroughBall(passer, preview, ball, stats, callbacks) {
+  if (!preview || !preview.teammate) return false;
+  const dx = preview.targetX - ball.x;
+  const dy = preview.targetY - ball.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const speed = Math.min(590, Math.max(410, 320 + dist * 0.68));
+  const vz = dist > 280 ? 78 : 34;
+
+  launchBall(ball, (dx / dist) * speed, (dy / dist) * speed, vz, passer, {
+    isShot: false,
+    isThroughBall: true,
+    passTargetId: preview.teammate.id,
+    throughBallTarget: { x: preview.targetX, y: preview.targetY },
+  });
+
+  passer.facing = Math.atan2(dy, dx);
+  passer.kickAnim = 0.25;
+  passer.stealImmunity = 0.12;
+
+  // Trigger sprinting burst on the receiving teammate to latch onto the through-ball!
+  preview.teammate.sprintBoostTimer = 1.45;
+  preview.teammate.stamina = Math.max(preview.teammate.stamina, 55);
+  preview.teammate.exhausted = false;
+
+  stats[passer.team].passes += 1;
+  stats[passer.team].throughBalls += 1;
+
+  if (callbacks?.onThroughBall) {
+    callbacks.onThroughBall(passer, preview, ball);
+  }
+  return true;
+}
+
 export function performLeadPass(passer, target, ball, stats, callbacks) {
   if (!target) return false;
   const dist = Math.hypot(target.x - passer.x, target.y - passer.y);
   const speed = Math.min(545, Math.max(385, 295 + dist * 0.62));
   const flightTime = dist / speed;
 
-  // Lead target along their current movement vector so passes reward off-ball runs
   let leadX = target.x + target.vx * flightTime * 0.68;
   let leadY = target.y + target.vy * flightTime * 0.68;
 
-  // Slight forward bias for attacking passes
   const attackDir = passer.team === 'red' ? 1 : -1;
   if (target.role !== 'GK' && Math.hypot(target.vx, target.vy) < 40) {
     leadX += attackDir * 24;
@@ -209,6 +299,7 @@ export function performLeadPass(passer, target, ball, stats, callbacks) {
 
   launchBall(ball, (dx / d) * speed, (dy / d) * speed, vz, passer, {
     isShot: false,
+    isThroughBall: false,
     passTargetId: target.id,
   });
 
@@ -225,13 +316,11 @@ export function performShot(shooter, ball, aimX, aimY, chargeRatio, stats, callb
   const oppTeam = shooter.team === 'red' ? 'blue' : 'red';
   const goal = getGoalCenter(oppTeam);
 
-  // Aim toward top or bottom corner based on player's vertical input (or natural angle)
   let targetY = goal.y;
   if (Math.abs(aimY) > 0.2) {
     targetY = goal.y + aimY * (PITCH.goalHeight * 0.38);
   } else {
-    // Pick the corner slightly away from shooter's y for cinematic diagonal strikes
-    targetY = shooter.y < goal.y ? goal.y + 38 : goal.y - 38;
+    targetY = shooter.y < goal.y ? goal.y + 40 : goal.y - 40;
   }
   const targetX = goal.x + (shooter.team === 'red' ? 12 : -12);
 
@@ -240,11 +329,12 @@ export function performShot(shooter, ball, aimX, aimY, chargeRatio, stats, callb
   const dist = Math.hypot(dx, dy) || 1;
 
   const power = Math.max(0.25, Math.min(1, chargeRatio));
-  const speed = 530 + power * 215;
-  const vz = 148 + power * 125; // Visible rising shot arc!
+  const speed = 540 + power * 225;
+  const vz = 148 + power * 125;
 
   launchBall(ball, (dx / dSafe(dist)) * speed, (dy / dSafe(dist)) * speed, vz, shooter, {
     isShot: true,
+    isThroughBall: false,
     passTargetId: null,
   });
 
@@ -263,12 +353,12 @@ export function applyPlayerMotion(p, moveX, moveY, wantSprint, hasBall, dt, onSp
   if (p.stealImmunity > 0) p.stealImmunity = Math.max(0, p.stealImmunity - dt);
   if (p.kickAnim > 0) p.kickAnim = Math.max(0, p.kickAnim - dt);
   if (p.aiPassCooldown > 0) p.aiPassCooldown = Math.max(0, p.aiPassCooldown - dt);
+  if (p.sprintBoostTimer > 0) p.sprintBoostTimer = Math.max(0, p.sprintBoostTimer - dt);
 
-  // Active goalkeeper dive overrides normal locomotion
   if (p.diveTimer > 0) {
     p.diveTimer = Math.max(0, p.diveTimer - dt);
-    p.vx = p.diveVx * (0.45 + 0.55 * (p.diveTimer / 0.36));
-    p.vy = p.diveVy * (0.45 + 0.55 * (p.diveTimer / 0.36));
+    p.vx = p.diveVx * (0.45 + 0.55 * (p.diveTimer / 0.42));
+    p.vy = p.diveVy * (0.45 + 0.55 * (p.diveTimer / 0.42));
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     clampPlayerToField(p, p.radius);
@@ -280,17 +370,21 @@ export function applyPlayerMotion(p, moveX, moveY, wantSprint, hasBall, dt, onSp
   const nx = moving ? moveX / mag : 0;
   const ny = moving ? moveY / mag : 0;
 
-  // Stamina drain & recovery
   if (p.exhausted && p.stamina >= 22) {
     p.exhausted = false;
   }
-  const canSprint = wantSprint && moving && !p.exhausted && p.stamina > 2;
+  const boosted = p.sprintBoostTimer > 0;
+  const canSprint = (wantSprint || boosted) && moving && !p.exhausted && p.stamina > 2;
   p.sprinting = canSprint;
 
-  if (canSprint) {
+  if (canSprint && !boosted) {
     p.stamina = Math.max(0, p.stamina - 34 * dt);
     if (p.stamina <= 0.5) p.exhausted = true;
     if (onSprintDust && Math.random() < dt * 11) {
+      onSprintDust(p.x - nx * 10, p.y - ny * 10);
+    }
+  } else if (canSprint && boosted) {
+    if (onSprintDust && Math.random() < dt * 14) {
       onSprintDust(p.x - nx * 10, p.y - ny * 10);
     }
   } else {
@@ -299,12 +393,13 @@ export function applyPlayerMotion(p, moveX, moveY, wantSprint, hasBall, dt, onSp
   }
 
   let topSpeed = p.role === 'GK' ? GK_SPEED : (canSprint ? SPRINT_SPEED : BASE_SPEED);
+  if (boosted) topSpeed *= 1.08;
   if (hasBall) topSpeed *= 0.92;
   if (p.exhausted) topSpeed *= 0.84;
 
   const targetVx = nx * topSpeed;
   const targetVy = ny * topSpeed;
-  const accel = moving ? 13.5 : 10.5;
+  const accel = moving ? 13.8 : 10.5;
   const blend = 1 - Math.exp(-accel * dt);
 
   p.vx += (targetVx - p.vx) * blend;
@@ -349,12 +444,11 @@ export function resolvePlayerCollisionsAndBallControl(players, ball, stats, call
     }
   }
 
-  // 2. Ball possession, GK saves, and tackles
+  // 2. Ball possession, GK saves, tackles, and free-kick fouls
   const owner = getPlayerById(players, ball.ownerId);
 
   if (owner) {
-    // Keep ball cleanly at dribbler's feet
-    const dribbleDist = owner.radius + ball.radius - 1;
+    const dribbleDist = owner.radius + ball.radius - 1.5;
     ball.x = owner.x + Math.cos(owner.facing) * dribbleDist;
     ball.y = owner.y + Math.sin(owner.facing) * dribbleDist;
     ball.vx = owner.vx;
@@ -363,16 +457,28 @@ export function resolvePlayerCollisionsAndBallControl(players, ball, stats, call
     ball.lastTouchTeam = owner.team;
     ball.lastTouchPlayerId = owner.id;
 
-    // Opponents can tackle if close and owner has no steal immunity
     if (owner.stealImmunity <= 0) {
       for (const opp of players) {
         if (opp.team === owner.team || opp.tackleCooldown > 0) continue;
         const dist = Math.hypot(opp.x - ball.x, opp.y - ball.y);
         const reach = opp.role === 'GK' ? 25 : 21;
         if (dist < reach) {
+          // Hard high-speed tackle in attacking half outside penalty box can draw a Free Kick!
+          const oppSpeed = Math.hypot(opp.vx, opp.vy);
+          const inAttackHalf = owner.team === 'red' ? owner.x > PITCH.cx + 20 : owner.x < PITCH.cx - 20;
+          const oppTeam = owner.team === 'red' ? 'blue' : 'red';
+          const outsideBox = !isInsidePenaltyBox(owner.x, owner.y, oppTeam);
+          if (opp.role !== 'GK' && oppSpeed > 225 && inAttackHalf && outsideBox && callbacks?.onFoul) {
+            if (callbacks.onFoul({ team: owner.team, x: owner.x, y: owner.y })) {
+              return;
+            }
+          }
+
           ball.ownerId = opp.id;
           ball.passTargetId = null;
           ball.isShot = false;
+          ball.isThroughBall = false;
+          ball.throughBallTarget = null;
           opp.stealImmunity = 0.45;
           owner.tackleCooldown = 0.65;
           if (callbacks?.onTackle) callbacks.onTackle(opp, owner);
@@ -388,30 +494,38 @@ export function resolvePlayerCollisionsAndBallControl(players, ball, stats, call
     if (p.tackleCooldown > 0) continue;
     if (ball.kickLockTimer > 0 && ball.lastTouchPlayerId === p.id) continue;
 
-    // High lobbed balls pass over outfield players, but GKs can reach higher
     const maxReachZ = p.role === 'GK' ? 38 : 22;
     if (ball.z > maxReachZ) continue;
 
     const dist = Math.hypot(p.x - ball.x, p.y - ball.y);
     const pickupRadius = p.role === 'GK'
-      ? (p.diveTimer > 0 ? p.radius + ball.radius + 13 : p.radius + ball.radius + 7)
-      : p.radius + ball.radius + 3;
+      ? (p.diveTimer > 0 ? p.radius + ball.radius + 14 : p.radius + ball.radius + 7)
+      : p.radius + ball.radius + 3.5;
 
     if (dist < pickupRadius) {
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
 
-      // Goalkeeper deflects/saves fast incoming shots from opponents
-      if (p.role === 'GK' && ball.isShot && ball.lastTouchTeam !== p.team && ballSpeed > 260) {
+      if (p.role === 'GK' && ball.isShot && ball.lastTouchTeam !== p.team && ballSpeed > 250) {
         stats[p.team].saves += 1;
-        // Parry outward or catch
-        if (ballSpeed > 520) {
+        if (ballSpeed > 510) {
           const outDir = p.team === 'red' ? 1 : -1;
-          const deflectY = (ball.y < PITCH.cy ? -1 : 1) * (140 + Math.random() * 110);
-          launchBall(ball, outDir * 290, deflectY, 95, p, { isShot: false });
-          p.tackleCooldown = 0.28;
+          const deflectY = (ball.y < PITCH.cy ? -1 : 1) * (155 + Math.random() * 115);
+          // Slight chance of tipping wide past endline -> triggers dramatic Corner Kick!
+          const tipWide = Math.random() < 0.35;
+          launchBall(
+            ball,
+            tipWide ? -outDir * 140 : outDir * 290,
+            deflectY,
+            95,
+            p,
+            { isShot: false }
+          );
+          p.tackleCooldown = 0.3;
         } else {
           ball.ownerId = p.id;
           ball.isShot = false;
+          ball.isThroughBall = false;
+          ball.throughBallTarget = null;
           ball.passTargetId = null;
           ball.z = 0;
           p.stealImmunity = 0.55;
@@ -420,9 +534,10 @@ export function resolvePlayerCollisionsAndBallControl(players, ball, stats, call
         return;
       }
 
-      // Normal trap / interception
       ball.ownerId = p.id;
       ball.isShot = false;
+      ball.isThroughBall = false;
+      ball.throughBallTarget = null;
       ball.passTargetId = null;
       ball.z = 0;
       p.stealImmunity = 0.32;

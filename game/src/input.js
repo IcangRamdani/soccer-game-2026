@@ -1,9 +1,10 @@
-// Keyboard input manager: movement, sprint, pass/tackle, charged shoot, pause, and mute.
+// Keyboard input manager: movement, sprint, pass/tackle, through-ball, charged shoot, pause, and mute.
 
 export class InputManager {
   constructor(callbacks = {}) {
     this.keys = new Set();
     this.passQueued = false;
+    this.throughQueued = false;
     this.shotCharging = false;
     this.shotCharge = 0;
     this.shotReleasePower = null;
@@ -46,6 +47,9 @@ export class InputManager {
       if (code === 'Space' || code === 'KeyX') {
         this.passQueued = true;
       }
+      if (code === 'KeyC' || code === 'KeyE') {
+        this.throughQueued = true;
+      }
       if (code === 'KeyZ') {
         this.shotCharging = true;
         this.shotCharge = 0.28;
@@ -69,6 +73,7 @@ export class InputManager {
   _clearAll() {
     this.keys.clear();
     this.passQueued = false;
+    this.throughQueued = false;
     this.shotCharging = false;
     this.shotCharge = 0;
     this.shotReleasePower = null;
@@ -105,6 +110,12 @@ export class InputManager {
     return true;
   }
 
+  consumeThroughBall() {
+    if (!this.throughQueued) return false;
+    this.throughQueued = false;
+    return true;
+  }
+
   consumeShotRelease() {
     if (this.shotReleasePower === null) return null;
     const power = this.shotReleasePower;
@@ -114,6 +125,7 @@ export class InputManager {
 
   resetActionQueues() {
     this.passQueued = false;
+    this.throughQueued = false;
     this.shotCharging = false;
     this.shotCharge = 0;
     this.shotReleasePower = null;
