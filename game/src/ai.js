@@ -1,311 +1,206 @@
-// Tactical 5v5 AI: balanced pitch-wide spacing, through-ball runs, pressing, marking, and diving GKs.
+// Tactical 5v5 AI with difficulty scaling (Amateur / Pro / World Class): speed, pressing intensity, and diving GKs.
 
 import { PITCH, getGoalCenter } from './pitch.js';
 import {
-  applyPlayerMotion,
-  findBestPassTarget,
-  findBestThroughBallTarget,
-  getPlayerById,
-  performLeadPass,
-  performShot,
-  performThroughBall,
+  applyPlayerMotion, findBestPassTarget, findBestThroughBallTarget,
+  getPlayerById, performLeadPass, performShot, performThroughBall,
 } from './players.js';
 
-export function updateAIPlayers(players, ball, activeHumanId, dt, stats, callbacks) {
-  const owner = getPlayerById(players, ball.ownerId);
+export const DIFFICULTIES = Object.freeze({
+  amateur:    { label: 'AMATEUR',     speedMult: 0.76, pressDist: 108, pressStam: 55, goalGap: 34, doublePress: false, shotRate: 0.62, passRate: 0.65, diveMult: 0.78, penRead: 0.14 },
+  pro:        { label: 'PRO',         speedMult: 0.96, pressDist: 48,  pressStam: 30, goalGap: 10, doublePress: false, shotRate: 1.00, passRate: 1.00, diveMult: 1.00, penRead: 0.28 },
+  worldclass: { label: 'WORLD CLASS', speedMult: 1.12, pressDist: 20,  pressStam: 10, goalGap: 4,  doublePress: true,  shotRate: 1.38, passRate: 1.35, diveMult: 1.18, penRead: 0.44 },
+});
 
-  const presserByTeam = {
-    red: findClosestOutfield(players, 'red', ball.x, ball.y, activeHumanId),
-    blue: findClosestOutfield(players, 'blue', ball.x, ball.y, null),
-  };
+export function getDifficultyConfig(key) {
+  return DIFFICULTIES[key] || DIFFICULTIES.pro;
+}
+
+export function updateAIPlayers(players, ball, activeHumanId, dt, stats, callbacks, difficulty = 'pro') {
+  const owner = getPlayerById(players, ball.ownerId);
+  const blueCfg = getDifficultyConfig(difficulty);
+  const redPress = findClosestOutfields(players, 'red', ball.x, ball.y, activeHumanId, 1);
+  const bluePress = findClosestOutfields(players, 'blue', ball.x, ball.y, null, blueCfg.doublePress ? 2 : 1);
 
   for (const p of players) {
     if (p.id === activeHumanId) continue;
+    const cfg = p.team === 'blue' ? blueCfg : DIFFICULTIES.pro;
 
     if (p.role === 'GK') {
-      updateGoalkeeperAI(p, players, ball, owner, dt, stats, callbacks);
+      updateGoalkeeperAI(p, players, ball, owner, dt, stats, callbacks, cfg);
       continue;
     }
-
-    const hasBall = owner && owner.id === p.id;
-    if (hasBall) {
-      updateBallCarrierAI(p, players, ball, dt, stats, callbacks);
+    if (owner && owner.id === p.id) {
+      updateBallCarrierAI(p, players, ball, dt, stats, callbacks, cfg);
     } else if (owner && owner.team === p.team) {
-      updateAttackingSupportAI(p, players, ball, owner, dt, callbacks);
+      updateAttackingSupportAI(p, ball, owner, dt, callbacks, cfg);
     } else {
-      const isPresser = presserByTeam[p.team] === p.id;
-      updateDefendingAI(p, players, ball, owner, isPresser, dt, callbacks);
+      const pressers = p.team === 'blue' ? bluePress : redPress;
+      updateDefendingAI(p, players, ball, owner, pressers.includes(p.id), dt, callbacks, cfg);
     }
   }
 }
 
-function findClosestOutfield(players, team, x, y, excludeId) {
-  let bestId = null;
-  let bestDist = Infinity;
-  for (const p of players) {
-    if (p.team !== team || p.role === 'GK' || p.id === excludeId) continue;
-    const d = Math.hypot(p.x - x, p.y - y);
-    if (d < bestDist) {
-      bestDist = d;
-      bestId = p.id;
-    }
-  }
-  return bestId;
+function findClosestOutfields(players, team, x, y, excludeId, count) {
+  return players
+    .filter((p) => p.team === team && p.role !== 'GK' && p.id !== excludeId)
+    .map((p) => ({ id: p.id, d: Math.hypot(p.x - x, p.y - y) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, count)
+    .map((e) => e.id);
 }
 
-function updateGoalkeeperAI(gk, players, ball, owner, dt, stats, callbacks) {
+function updateGoalkeeperAI(gk, players, ball, owner, dt, stats, cb, cfg) {
   const goal = getGoalCenter(gk.team);
   const outDir = gk.team === 'red' ? 1 : -1;
 
   if (owner && owner.id === gk.id) {
-    applyPlayerMotion(gk, outDir * 0.4, 0, false, true, dt, callbacks?.onSprintDust);
+    applyPlayerMotion(gk, outDir * 0.4, 0, false, true, dt, cb?.onSprintDust, cfg.speedMult);
     if (gk.aiPassCooldown <= 0) {
       const target = findBestPassTarget(gk, players, outDir, (Math.random() - 0.5) * 0.8);
-      if (target) {
-        performLeadPass(gk, target, ball, stats, callbacks);
-        gk.aiPassCooldown = 0.7;
-      }
+      if (target) { performLeadPass(gk, target, ball, stats, cb); gk.aiPassCooldown = 0.7; }
     }
     return;
   }
 
-  // Trigger dramatic athletic dive for incoming shots
   const headingToGoal = gk.team === 'red' ? ball.vx < -175 : ball.vx > 175;
   const distToGoalX = Math.abs(ball.x - goal.x);
-  if (
-    !owner &&
-    headingToGoal &&
-    distToGoalX < 340 &&
-    gk.diveTimer <= 0 &&
-    gk.tackleCooldown <= 0
-  ) {
-    const timeToLine = Math.max(0.05, Math.abs((gk.x - ball.x) / ball.vx));
-    const predY = ball.y + ball.vy * timeToLine;
+  if (!owner && headingToGoal && distToGoalX < 340 && gk.diveTimer <= 0 && gk.tackleCooldown <= 0) {
+    const tLine = Math.max(0.05, Math.abs((gk.x - ball.x) / ball.vx));
+    const predY = ball.y + ball.vy * tLine;
     if (predY > PITCH.goalTop - 32 && predY < PITCH.goalBottom + 32) {
       const dy = predY - gk.y;
       if (Math.abs(dy) > 14 && Math.abs(dy) < 125) {
-        const diveSpeed = Math.min(350, Math.max(215, Math.abs(dy) * 3.9));
         gk.diveTimer = 0.42;
         gk.diveVx = outDir * 32;
-        gk.diveVy = Math.sign(dy) * diveSpeed;
+        gk.diveVy = Math.sign(dy) * Math.min(370, Math.max(200, Math.abs(dy) * 3.9 * cfg.diveMult));
         gk.facing = Math.atan2(gk.diveVy, outDir * 40);
-        applyPlayerMotion(gk, 0, 0, false, false, dt, null);
+        applyPlayerMotion(gk, 0, 0, false, false, dt, null, cfg.speedMult);
         return;
       }
     }
   }
 
-  const targetX = goal.x + outDir * Math.min(46, Math.max(22, distToGoalX * 0.14));
-  const clampedBallY = Math.max(PITCH.goalTop + 14, Math.min(PITCH.goalBottom - 14, ball.y));
-  const targetY = goal.y + (clampedBallY - goal.y) * 0.82;
-
-  const dx = targetX - gk.x;
-  const dy = targetY - gk.y;
-  const dist = Math.hypot(dx, dy);
-
-  if (dist > 4) {
-    applyPlayerMotion(gk, dx / dist, dy / dist, dist > 36, false, dt, null);
-  } else {
-    applyPlayerMotion(gk, 0, 0, false, false, dt, null);
-  }
+  const tx = goal.x + outDir * Math.min(46, Math.max(22, distToGoalX * 0.14));
+  const ty = goal.y + (Math.max(PITCH.goalTop + 14, Math.min(PITCH.goalBottom - 14, ball.y)) - goal.y) * 0.82;
+  const dx = tx - gk.x, dy = ty - gk.y, dist = Math.hypot(dx, dy);
+  applyPlayerMotion(gk, dist > 4 ? dx / dist : 0, dist > 4 ? dy / dist : 0, dist > 36, false, dt, null, cfg.speedMult);
   gk.facing = Math.atan2(ball.y - gk.y, ball.x - gk.x);
 }
 
-function updateBallCarrierAI(p, players, ball, dt, stats, callbacks) {
-  const oppTeam = p.team === 'red' ? 'blue' : 'red';
-  const oppGoal = getGoalCenter(oppTeam);
-  const attackDir = p.team === 'red' ? 1 : -1;
+function updateBallCarrierAI(p, players, ball, dt, stats, cb, cfg) {
+  const oppGoal = getGoalCenter(p.team === 'red' ? 'blue' : 'red');
+  const dir = p.team === 'red' ? 1 : -1;
+  const distGoal = Math.hypot(oppGoal.x - p.x, oppGoal.y - p.y);
 
-  const distToGoal = Math.hypot(oppGoal.x - p.x, oppGoal.y - p.y);
-
-  // Shoot when in dangerous range
-  if (distToGoal < 270 && p.aiPassCooldown <= 0) {
-    const shotChance = distToGoal < 185 ? 0.94 : 0.44;
-    if (Math.random() < shotChance * dt * 4.5) {
-      const aimY = p.y < PITCH.cy ? 0.74 : -0.74;
-      const charge = 0.48 + Math.random() * 0.44;
-      performShot(p, ball, attackDir, aimY, charge, stats, callbacks);
+  if (distGoal < 270 && p.aiPassCooldown <= 0) {
+    const chance = (distGoal < 185 ? 0.94 : 0.44) * cfg.shotRate;
+    if (Math.random() < chance * dt * 4.5) {
+      performShot(p, ball, dir, p.y < PITCH.cy ? 0.74 : -0.74, 0.48 + Math.random() * 0.44, stats, cb);
       p.aiPassCooldown = 0.65;
       return;
     }
   }
 
-  let nearestOppDist = Infinity;
-  let evadeX = 0;
-  let evadeY = 0;
+  let nearestOpp = Infinity, evadeX = 0, evadeY = 0;
   for (const opp of players) {
     if (opp.team === p.team) continue;
-    const dx = p.x - opp.x;
-    const dy = p.y - opp.y;
-    const d = Math.hypot(dx, dy);
-    if (d < nearestOppDist) nearestOppDist = d;
-    if (d < 85 && d > 1) {
-      evadeX += (dx / d) * (85 - d) / 85;
-      evadeY += (dy / d) * (85 - d) / 85;
-    }
+    const dx = p.x - opp.x, dy = p.y - opp.y, d = Math.hypot(dx, dy);
+    if (d < nearestOpp) nearestOpp = d;
+    if (d < 85 && d > 1) { evadeX += (dx / d) * (85 - d) / 85; evadeY += (dy / d) * (85 - d) / 85; }
   }
 
-  // Look for a slicing through-ball first when advancing from midfield
-  if (p.aiPassCooldown <= 0 && distToGoal > 210 && Math.random() < dt * 0.65) {
-    const tb = findBestThroughBallTarget(p, players, attackDir, 0);
-    if (tb) {
-      performThroughBall(p, tb, ball, stats, callbacks);
-      p.aiPassCooldown = 0.95;
+  if (p.aiPassCooldown <= 0 && distGoal > 210 && Math.random() < dt * 0.65 * cfg.passRate) {
+    const tb = findBestThroughBallTarget(p, players, dir, 0);
+    if (tb) { performThroughBall(p, tb, ball, stats, cb); p.aiPassCooldown = 0.95; return; }
+  }
+  if (p.aiPassCooldown <= 0 && (nearestOpp < 68 || Math.random() < dt * 0.9 * cfg.passRate)) {
+    const target = findBestPassTarget(p, players, dir, evadeY * 0.5);
+    if (target && (nearestOpp < 68 || (target.x - p.x) * dir > 75)) {
+      performLeadPass(p, target, ball, stats, cb);
+      p.aiPassCooldown = 0.8;
       return;
     }
   }
 
-  // Standard lead pass under pressure or to advance play
-  if (p.aiPassCooldown <= 0 && (nearestOppDist < 68 || Math.random() < dt * 0.9)) {
-    const target = findBestPassTarget(p, players, attackDir, evadeY * 0.5);
-    if (target) {
-      const targetProgress = (target.x - p.x) * attackDir;
-      if (nearestOppDist < 68 || targetProgress > 75) {
-        performLeadPass(p, target, ball, stats, callbacks);
-        p.aiPassCooldown = 0.8;
-        return;
-      }
-    }
-  }
-
-  const gx = (oppGoal.x - p.x) / (distToGoal || 1);
-  const gy = (oppGoal.y - p.y) / (distToGoal || 1);
-  const moveX = gx + evadeX * 0.75;
-  const moveY = gy + evadeY * 0.95;
-  const wantSprint = nearestOppDist < 110 && p.stamina > 35;
-
-  applyPlayerMotion(p, moveX, moveY, wantSprint, true, dt, callbacks?.onSprintDust);
+  const gx = (oppGoal.x - p.x) / (distGoal || 1), gy = (oppGoal.y - p.y) / (distGoal || 1);
+  applyPlayerMotion(p, gx + evadeX * 0.75, gy + evadeY * 0.95, nearestOpp < 110 && p.stamina > cfg.pressStam, true, dt, cb?.onSprintDust, cfg.speedMult);
 }
 
-function updateAttackingSupportAI(p, players, ball, owner, dt, callbacks) {
-  const halfW = PITCH.width * 0.5;
-  const halfH = PITCH.height * 0.5;
-  const attackDir = p.team === 'red' ? 1 : -1;
-  const ballProgress = (ball.x - PITCH.cx) / halfW;
-
-  let targetX = PITCH.cx + p.homeNormX * halfW + attackDir * 120 + ballProgress * 95;
-  let targetY = PITCH.cy + p.homeNormY * halfH;
+function updateAttackingSupportAI(p, ball, owner, dt, cb, cfg) {
+  const halfW = PITCH.width * 0.5, halfH = PITCH.height * 0.5;
+  const dir = p.team === 'red' ? 1 : -1;
+  const prog = (ball.x - PITCH.cx) / halfW;
+  let tx = PITCH.cx + p.homeNormX * halfW + dir * 120 + prog * 95;
+  let ty = PITCH.cy + p.homeNormY * halfH;
 
   if (p.role === 'FWD') {
-    // Stretch the defense with diagonal forward runs into open through-ball channels
-    targetX = Math.max(PITCH.left + 120, Math.min(PITCH.right - 120, ball.x + attackDir * 195));
-    targetY = ball.y < PITCH.cy ? PITCH.cy + 112 : PITCH.cy - 112;
+    tx = Math.max(PITCH.left + 120, Math.min(PITCH.right - 120, ball.x + dir * 195));
+    ty = ball.y < PITCH.cy ? PITCH.cy + 112 : PITCH.cy - 112;
   } else if (p.role === 'MID') {
-    // Hold wide flanks & stagger depth so the pitch stays populated across all thirds
-    const isFarFlank = (p.homeNormY < 0 && ball.y > PITCH.cy) || (p.homeNormY > 0 && ball.y < PITCH.cy);
-    targetX = ball.x + attackDir * (isFarFlank ? 115 : -45);
-    targetY = p.homeNormY < 0 ? PITCH.top + 78 : PITCH.bottom - 78;
+    const far = (p.homeNormY < 0 && ball.y > PITCH.cy) || (p.homeNormY > 0 && ball.y < PITCH.cy);
+    tx = ball.x + dir * (far ? 115 : -45);
+    ty = p.homeNormY < 0 ? PITCH.top + 78 : PITCH.bottom - 78;
   } else if (p.role === 'DEF') {
-    // Anchor midfield / own half so back third never empties out
-    targetX = PITCH.cx - attackDir * 115 + ballProgress * 95;
-    targetY = PITCH.cy + (ball.y - PITCH.cy) * 0.28;
+    tx = PITCH.cx - dir * 115 + prog * 95;
+    ty = PITCH.cy + (ball.y - PITCH.cy) * 0.28;
   }
 
-  const dxOwner = targetX - owner.x;
-  const dyOwner = targetY - owner.y;
-  if (Math.hypot(dxOwner, dyOwner) < 120) {
-    targetX += attackDir * 85;
-  }
-
-  targetX = Math.max(PITCH.left + 58, Math.min(PITCH.right - 58, targetX));
-  targetY = Math.max(PITCH.top + 42, Math.min(PITCH.bottom - 42, targetY));
-
-  const dx = targetX - p.x;
-  const dy = targetY - p.y;
-  const dist = Math.hypot(dx, dy);
-
-  if (dist > 14) {
-    const sprint = dist > 115 && p.stamina > 42;
-    applyPlayerMotion(p, dx / dist, dy / dist, sprint, false, dt, callbacks?.onSprintDust);
-  } else {
-    applyPlayerMotion(p, 0, 0, false, false, dt, null);
-    p.facing = Math.atan2(ball.y - p.y, ball.x - p.x);
-  }
+  if (Math.hypot(tx - owner.x, ty - owner.y) < 120) tx += dir * 85;
+  tx = Math.max(PITCH.left + 58, Math.min(PITCH.right - 58, tx));
+  ty = Math.max(PITCH.top + 42, Math.min(PITCH.bottom - 42, ty));
+  const dx = tx - p.x, dy = ty - p.y, dist = Math.hypot(dx, dy);
+  if (dist > 14) applyPlayerMotion(p, dx / dist, dy / dist, dist > 115 && p.stamina > 42, false, dt, cb?.onSprintDust, cfg.speedMult);
+  else { applyPlayerMotion(p, 0, 0, false, false, dt, null, cfg.speedMult); p.facing = Math.atan2(ball.y - p.y, ball.x - p.x); }
 }
 
-function updateDefendingAI(p, players, ball, owner, isPresser, dt, callbacks) {
+function updateDefendingAI(p, players, ball, owner, isPresser, dt, cb, cfg) {
   const ownGoal = getGoalCenter(p.team);
-  const attackDir = p.team === 'red' ? 1 : -1;
-  const halfW = PITCH.width * 0.5;
-  const halfH = PITCH.height * 0.5;
+  const dir = p.team === 'red' ? 1 : -1;
+  const halfW = PITCH.width * 0.5, halfH = PITCH.height * 0.5;
 
-  // Sprint onto incoming pass or through-ball target space!
   if (ball.passTargetId === p.id) {
-    const meetX = ball.isThroughBall && ball.throughBallTarget
-      ? ball.throughBallTarget.x
-      : ball.x + ball.vx * 0.25;
-    const meetY = ball.isThroughBall && ball.throughBallTarget
-      ? ball.throughBallTarget.y
-      : ball.y + ball.vy * 0.25;
-    const dx = meetX - p.x;
-    const dy = meetY - p.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 8) {
-      applyPlayerMotion(p, dx / d, dy / d, true, false, dt, callbacks?.onSprintDust);
-      return;
-    }
+    const mx = ball.isThroughBall && ball.throughBallTarget ? ball.throughBallTarget.x : ball.x + ball.vx * 0.25;
+    const my = ball.isThroughBall && ball.throughBallTarget ? ball.throughBallTarget.y : ball.y + ball.vy * 0.25;
+    const dx = mx - p.x, dy = my - p.y, d = Math.hypot(dx, dy);
+    if (d > 8) { applyPlayerMotion(p, dx / d, dy / d, true, false, dt, cb?.onSprintDust, cfg.speedMult); return; }
   }
 
-  let targetX;
-  let targetY;
-  let wantSprint = false;
-
+  let tx, ty, sprint = false;
   if (isPresser) {
-    const leadX = ball.x + ball.vx * 0.14;
-    const leadY = ball.y + ball.vy * 0.14;
-    const toGoalX = ownGoal.x - leadX;
-    const toGoalY = ownGoal.y - leadY;
-    const gLen = Math.hypot(toGoalX, toGoalY) || 1;
-    targetX = leadX + (toGoalX / gLen) * 10;
-    targetY = leadY + (toGoalY / gLen) * 10;
-    wantSprint = Math.hypot(targetX - p.x, targetY - p.y) > 48 && p.stamina > 30;
+    const lx = ball.x + ball.vx * 0.14, ly = ball.y + ball.vy * 0.14;
+    const gx = ownGoal.x - lx, gy = ownGoal.y - ly, gl = Math.hypot(gx, gy) || 1;
+    tx = lx + (gx / gl) * cfg.goalGap;
+    ty = ly + (gy / gl) * cfg.goalGap;
+    sprint = Math.hypot(tx - p.x, ty - p.y) > cfg.pressDist && p.stamina > cfg.pressStam;
   } else if (p.role === 'FWD') {
-    // Stay poised near the halfway line as a counter-attack outlet!
-    targetX = PITCH.cx + attackDir * 38 + (ball.x - PITCH.cx) * 0.28;
-    targetY = PITCH.cy + (ball.y < PITCH.cy ? 76 : -76);
-    wantSprint = Math.hypot(targetX - p.x, targetY - p.y) > 130 && p.stamina > 45;
+    tx = PITCH.cx + dir * 38 + (ball.x - PITCH.cx) * 0.28;
+    ty = PITCH.cy + (ball.y < PITCH.cy ? 76 : -76);
+    sprint = Math.hypot(tx - p.x, ty - p.y) > 130 && p.stamina > 45;
   } else if (p.role === 'DEF') {
-    targetX = ownGoal.x * 0.54 + ball.x * 0.46;
-    targetY = PITCH.cy + (ball.y - PITCH.cy) * 0.55;
-    wantSprint = Math.hypot(targetX - p.x, targetY - p.y) > 95 && p.stamina > 35;
+    tx = ownGoal.x * 0.54 + ball.x * 0.46;
+    ty = PITCH.cy + (ball.y - PITCH.cy) * 0.55;
+    sprint = Math.hypot(tx - p.x, ty - p.y) > 95 && p.stamina > 35;
   } else {
     const mark = findOpponentToMark(p, players, owner);
-    if (mark) {
-      targetX = mark.x * 0.62 + ownGoal.x * 0.23 + ball.x * 0.15;
-      targetY = mark.y * 0.72 + PITCH.cy * 0.15 + ball.y * 0.13;
-    } else {
-      targetX = PITCH.cx + p.homeNormX * halfW * 0.78 + (ball.x - PITCH.cx) * 0.22;
-      targetY = PITCH.cy + p.homeNormY * halfH * 0.86;
-    }
-    wantSprint = Math.hypot(targetX - p.x, targetY - p.y) > 120 && p.stamina > 45;
+    tx = mark ? mark.x * 0.62 + ownGoal.x * 0.23 + ball.x * 0.15 : PITCH.cx + p.homeNormX * halfW * 0.78 + (ball.x - PITCH.cx) * 0.22;
+    ty = mark ? mark.y * 0.72 + PITCH.cy * 0.15 + ball.y * 0.13 : PITCH.cy + p.homeNormY * halfH * 0.86;
+    sprint = Math.hypot(tx - p.x, ty - p.y) > 120 && p.stamina > 45;
   }
 
-  targetX = Math.max(PITCH.left + 44, Math.min(PITCH.right - 44, targetX));
-  targetY = Math.max(PITCH.top + 36, Math.min(PITCH.bottom - 36, targetY));
-
-  const dx = targetX - p.x;
-  const dy = targetY - p.y;
-  const dist = Math.hypot(dx, dy);
-
-  if (dist > 10) {
-    applyPlayerMotion(p, dx / dist, dy / dist, wantSprint, false, dt, callbacks?.onSprintDust);
-  } else {
-    applyPlayerMotion(p, 0, 0, false, false, dt, null);
-    p.facing = Math.atan2(ball.y - p.y, ball.x - p.x);
-  }
+  tx = Math.max(PITCH.left + 44, Math.min(PITCH.right - 44, tx));
+  ty = Math.max(PITCH.top + 36, Math.min(PITCH.bottom - 36, ty));
+  const dx = tx - p.x, dy = ty - p.y, dist = Math.hypot(dx, dy);
+  if (dist > 10) applyPlayerMotion(p, dx / dist, dy / dist, sprint, false, dt, cb?.onSprintDust, cfg.speedMult);
+  else { applyPlayerMotion(p, 0, 0, false, false, dt, null, cfg.speedMult); p.facing = Math.atan2(ball.y - p.y, ball.x - p.x); }
 }
 
-function findOpponentToMark(defender, players, owner) {
-  let best = null;
-  let bestDist = Infinity;
+function findOpponentToMark(def, players, owner) {
+  let best = null, bestD = Infinity;
   for (const opp of players) {
-    if (opp.team === defender.team || opp.role === 'GK') continue;
-    if (owner && opp.id === owner.id) continue;
-    const d = Math.hypot(opp.x - defender.x, opp.y - defender.y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = opp;
-    }
+    if (opp.team === def.team || opp.role === 'GK' || (owner && opp.id === owner.id)) continue;
+    const d = Math.hypot(opp.x - def.x, opp.y - def.y);
+    if (d < bestD) { bestD = d; best = opp; }
   }
   return best;
 }

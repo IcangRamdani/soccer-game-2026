@@ -4,245 +4,93 @@ import { PITCH, getGoalCenter, clampPlayerToField } from './pitch.js';
 import { launchBall } from './physics.js';
 import { getPlayerById } from './players.js';
 
+function placePlayer(p, x, y, lookX, lookY) {
+  p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.diveTimer = 0;
+  p.facing = Math.atan2(lookY - y, lookX - x);
+  clampPlayerToField(p, p.radius);
+}
+
 export function createSetPiece(kind, team, spotX, spotY, players, ball) {
   const oppTeam = team === 'red' ? 'blue' : 'red';
   const oppGoal = getGoalCenter(oppTeam);
-  const attackDir = team === 'red' ? 1 : -1;
-
-  // Pick kicker (best outfield midfielder/forward on attacking team)
+  const dir = team === 'red' ? 1 : -1;
   const outfield = players.filter((p) => p.team === team && p.role !== 'GK');
   const kicker = outfield.find((p) => p.role === 'MID') || outfield[0];
-
-  // Clamp spot cleanly inside pitch
-  const clampedX = Math.max(PITCH.left + 8, Math.min(PITCH.right - 8, spotX));
-  const clampedY = Math.max(PITCH.top + 8, Math.min(PITCH.bottom - 8, spotY));
-
-  // Initial aim angle points toward goal mouth or penalty spot
-  let aimTargetX = oppGoal.x;
-  let aimTargetY = oppGoal.y;
-  if (kind === 'corner') {
-    aimTargetX = oppGoal.x - attackDir * 92;
-    aimTargetY = PITCH.cy + (clampedY < PITCH.cy ? 18 : -18);
-  }
-  const baseAngle = Math.atan2(aimTargetY - clampedY, aimTargetX - clampedX);
+  const sx = Math.max(PITCH.left + 8, Math.min(PITCH.right - 8, spotX));
+  const sy = Math.max(PITCH.top + 8, Math.min(PITCH.bottom - 8, spotY));
+  const aimTX = kind === 'corner' ? oppGoal.x - dir * 92 : oppGoal.x;
+  const aimTY = kind === 'corner' ? PITCH.cy + (sy < PITCH.cy ? 18 : -18) : oppGoal.y;
+  const baseAngle = Math.atan2(aimTY - sy, aimTX - sx);
 
   const sp = {
-    kind, // 'corner' | 'freekick'
-    team,
-    spotX: clampedX,
-    spotY: clampedY,
-    kickerId: kicker.id,
-    aimAngle: baseAngle,
-    minAngle: baseAngle - 0.72,
-    maxAngle: baseAngle + 0.72,
-    power: 0.74,
-    timer: team === 'red' ? 7.5 : 1.15,
-    wallIds: [],
-    wallCenter: null,
+    kind, team, spotX: sx, spotY: sy, kickerId: kicker.id,
+    aimAngle: baseAngle, minAngle: baseAngle - 0.72, maxAngle: baseAngle + 0.72,
+    power: 0.74, timer: team === 'red' ? 7.5 : 1.15, wallIds: [], wallCenter: null,
   };
 
-  // Position ball at set-piece spot
-  ball.x = clampedX;
-  ball.y = clampedY;
-  ball.z = 0;
-  ball.vx = 0;
-  ball.vy = 0;
-  ball.vz = 0;
-  ball.ownerId = null;
-  ball.isShot = false;
-  ball.isThroughBall = false;
-  ball.passTargetId = null;
+  Object.assign(ball, { x: sx, y: sy, z: 0, vx: 0, vy: 0, vz: 0, ownerId: null, isShot: false, isThroughBall: false, passTargetId: null });
   ball.trail.length = 0;
-
-  // Place kicker slightly behind ball along aim vector
-  kicker.x = clampedX - Math.cos(baseAngle) * 24;
-  kicker.y = clampedY - Math.sin(baseAngle) * 24;
-  kicker.vx = 0;
-  kicker.vy = 0;
+  placePlayer(kicker, sx - Math.cos(baseAngle) * 24, sy - Math.sin(baseAngle) * 24, sx, sy);
   kicker.facing = baseAngle;
-  kicker.diveTimer = 0;
-  clampPlayerToField(kicker, kicker.radius);
 
-  // Arrange teammates & defenders authentically
   const attackers = players.filter((p) => p.team === team && p.id !== kicker.id && p.role !== 'GK');
   const defenders = players.filter((p) => p.team === oppTeam && p.role !== 'GK');
   const defGK = players.find((p) => p.team === oppTeam && p.role === 'GK');
   const attGK = players.find((p) => p.team === team && p.role === 'GK');
-
-  if (defGK) {
-    defGK.x = oppGoal.x - attackDir * 24;
-    defGK.y = PITCH.cy + (clampedY < PITCH.cy ? -18 : 18);
-    defGK.vx = 0;
-    defGK.vy = 0;
-    defGK.facing = Math.atan2(clampedY - defGK.y, clampedX - defGK.x);
-  }
-  if (attGK) {
-    const ownGoal = getGoalCenter(team);
-    attGK.x = ownGoal.x + attackDir * 36;
-    attGK.y = PITCH.cy;
-    attGK.vx = 0;
-    attGK.vy = 0;
-  }
+  if (defGK) placePlayer(defGK, oppGoal.x - dir * 24, PITCH.cy + (sy < PITCH.cy ? -18 : 18), sx, sy);
+  if (attGK) { const og = getGoalCenter(team); placePlayer(attGK, og.x + dir * 36, PITCH.cy, sx, sy); }
 
   if (kind === 'corner') {
-    const boxX = oppGoal.x - attackDir * 94;
-    const attSlots = [
-      { x: boxX - attackDir * 12, y: PITCH.cy - 54 },
-      { x: boxX + attackDir * 14, y: PITCH.cy + 16 },
-      { x: PITCH.cx + attackDir * 60, y: PITCH.cy + (clampedY < PITCH.cy ? 70 : -70) },
-    ];
-    attackers.forEach((p, i) => {
-      const s = attSlots[i % attSlots.length];
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.facing = Math.atan2(clampedY - p.y, clampedX - p.x);
-      clampPlayerToField(p, p.radius);
-    });
-
-    const defSlots = [
-      { x: oppGoal.x - attackDir * 64, y: PITCH.cy - 44 },
-      { x: oppGoal.x - attackDir * 74, y: PITCH.cy + 26 },
-      { x: oppGoal.x - attackDir * 122, y: PITCH.cy - 4 },
-      { x: PITCH.cx - attackDir * 40, y: PITCH.cy + (clampedY < PITCH.cy ? 80 : -80) },
-    ];
-    defenders.forEach((p, i) => {
-      const s = defSlots[i % defSlots.length];
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.facing = Math.atan2(clampedY - p.y, clampedX - p.x);
-      clampPlayerToField(p, p.radius);
-    });
+    const bx = oppGoal.x - dir * 94;
+    const attSlots = [[bx - dir * 12, PITCH.cy - 54], [bx + dir * 14, PITCH.cy + 16], [PITCH.cx + dir * 60, PITCH.cy + (sy < PITCH.cy ? 70 : -70)]];
+    attackers.forEach((p, i) => placePlayer(p, ...attSlots[i % attSlots.length], sx, sy));
+    const defSlots = [[oppGoal.x - dir * 64, PITCH.cy - 44], [oppGoal.x - dir * 74, PITCH.cy + 26], [oppGoal.x - dir * 122, PITCH.cy - 4], [PITCH.cx - dir * 40, PITCH.cy + (sy < PITCH.cy ? 80 : -80)]];
+    defenders.forEach((p, i) => placePlayer(p, ...defSlots[i % defSlots.length], sx, sy));
   } else {
-    // Direct Free Kick: place a 2-player defensive wall 76px between ball and goal!
-    const toGoalX = oppGoal.x - clampedX;
-    const toGoalY = oppGoal.y - clampedY;
-    const distGoal = Math.hypot(toGoalX, toGoalY) || 1;
-    const ux = toGoalX / distGoal;
-    const uy = toGoalY / distGoal;
-    const px = -uy;
-    const py = ux;
-
-    const wallDist = Math.min(82, distGoal * 0.45);
-    const wx = clampedX + ux * wallDist;
-    const wy = clampedY + uy * wallDist;
+    const gx = oppGoal.x - sx, gy = oppGoal.y - sy, dg = Math.hypot(gx, gy) || 1;
+    const ux = gx / dg, uy = gy / dg, px = -uy, py = ux;
+    const wd = Math.min(82, dg * 0.45), wx = sx + ux * wd, wy = sy + uy * wd;
     sp.wallCenter = { x: wx, y: wy, ux, uy, px, py };
-
     if (defenders.length >= 2) {
-      const wallA = defenders[0];
-      const wallB = defenders[1];
-      sp.wallIds = [wallA.id, wallB.id];
-
-      wallA.x = wx + px * 17;
-      wallA.y = wy + py * 17;
-      wallA.vx = 0;
-      wallA.vy = 0;
-      wallA.facing = Math.atan2(clampedY - wallA.y, clampedX - wallA.x);
-
-      wallB.x = wx - px * 17;
-      wallB.y = wy - py * 17;
-      wallB.vx = 0;
-      wallB.vy = 0;
-      wallB.facing = Math.atan2(clampedY - wallB.y, clampedX - wallB.x);
+      sp.wallIds = [defenders[0].id, defenders[1].id];
+      placePlayer(defenders[0], wx + px * 17, wy + py * 17, sx, sy);
+      placePlayer(defenders[1], wx - px * 17, wy - py * 17, sx, sy);
     }
-
-    // Remaining defenders mark the penalty box
-    defenders.slice(2).forEach((p, i) => {
-      p.x = oppGoal.x - attackDir * (98 + i * 32);
-      p.y = PITCH.cy + (i === 0 ? -74 : 74);
-      p.vx = 0;
-      p.vy = 0;
-      p.facing = Math.atan2(clampedY - p.y, clampedX - p.x);
-      clampPlayerToField(p, p.radius);
-    });
-
-    // Attacking teammates flank the penalty box for a layoff or header
-    const attSlots = [
-      { x: oppGoal.x - attackDir * 116, y: PITCH.cy - 86 },
-      { x: oppGoal.x - attackDir * 116, y: PITCH.cy + 86 },
-      { x: PITCH.cx - attackDir * 55, y: PITCH.cy },
-    ];
-    attackers.forEach((p, i) => {
-      const s = attSlots[i % attSlots.length];
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.facing = Math.atan2(oppGoal.y - p.y, oppGoal.x - p.x);
-      clampPlayerToField(p, p.radius);
-    });
+    defenders.slice(2).forEach((p, i) => placePlayer(p, oppGoal.x - dir * (98 + i * 32), PITCH.cy + (i === 0 ? -74 : 74), sx, sy));
+    const attSlots = [[oppGoal.x - dir * 116, PITCH.cy - 86], [oppGoal.x - dir * 116, PITCH.cy + 86], [PITCH.cx - dir * 55, PITCH.cy]];
+    attackers.forEach((p, i) => placePlayer(p, ...attSlots[i % attSlots.length], oppGoal.x, oppGoal.y));
   }
-
   return sp;
 }
 
-export function updateSetPiece(sp, dt, players, ball, input, stats, callbacks) {
+export function updateSetPiece(sp, dt, players, ball, input, stats, cb) {
   const kicker = getPlayerById(players, sp.kickerId);
   if (!kicker) return true;
-
   sp.timer -= dt;
-  const isHuman = sp.team === 'red';
 
-  if (isHuman) {
-    const move = input.getMoveVector();
-    const steer = Math.abs(move.y) > 0.08 ? move.y : move.x * 0.6;
-    if (Math.abs(steer) > 0.05) {
-      sp.aimAngle += steer * 1.45 * dt;
-      sp.aimAngle = Math.max(sp.minAngle, Math.min(sp.maxAngle, sp.aimAngle));
-    }
+  if (sp.team === 'red') {
+    const m = input.getMoveVector();
+    const steer = Math.abs(m.y) > 0.08 ? m.y : m.x * 0.6;
+    if (Math.abs(steer) > 0.05) sp.aimAngle = Math.max(sp.minAngle, Math.min(sp.maxAngle, sp.aimAngle + steer * 1.45 * dt));
     kicker.facing = sp.aimAngle;
-
-    if (input.shotCharging) {
-      sp.power = Math.max(0.4, Math.min(1, input.shotCharge));
-    }
-
+    if (input.shotCharging) sp.power = Math.max(0.4, Math.min(1, input.shotCharge));
     const shotRel = input.consumeShotRelease();
     const passTrig = input.consumePass() || input.consumeThroughBall();
-
-    if (shotRel !== null) {
-      executeSetPieceKick(sp, kicker, ball, 'shot', shotRel, stats, callbacks);
-      return true;
-    }
-    if (passTrig || sp.timer <= 0) {
-      executeSetPieceKick(sp, kicker, ball, sp.kind === 'corner' ? 'cross' : 'pass', 0.72, stats, callbacks);
-      return true;
-    }
+    if (shotRel !== null) { executeKick(sp, kicker, ball, 'shot', shotRel, stats, cb); return true; }
+    if (passTrig || sp.timer <= 0) { executeKick(sp, kicker, ball, sp.kind === 'corner' ? 'cross' : 'pass', 0.72, stats, cb); return true; }
   } else {
-    // AI smoothly aligns and takes the set piece
     kicker.facing = sp.aimAngle;
-    if (sp.timer <= 0) {
-      const mode = sp.kind === 'freekick' ? 'shot' : 'cross';
-      executeSetPieceKick(sp, kicker, ball, mode, 0.76, stats, callbacks);
-      return true;
-    }
+    if (sp.timer <= 0) { executeKick(sp, kicker, ball, sp.kind === 'freekick' ? 'shot' : 'cross', 0.76, stats, cb); return true; }
   }
-
   return false;
 }
 
-function executeSetPieceKick(sp, kicker, ball, mode, power, stats, callbacks) {
+function executeKick(sp, kicker, ball, mode, power, stats, cb) {
   const speed = mode === 'shot' ? 560 + power * 195 : mode === 'cross' ? 470 : 440;
   const vz = mode === 'shot' ? 168 + power * 92 : mode === 'cross' ? 145 : 55;
-  const vx = Math.cos(sp.aimAngle) * speed;
-  const vy = Math.sin(sp.aimAngle) * speed;
-
-  launchBall(ball, vx, vy, vz, kicker, {
-    isShot: mode === 'shot',
-    isThroughBall: mode === 'cross',
-    passTargetId: null,
-  });
-
+  launchBall(ball, Math.cos(sp.aimAngle) * speed, Math.sin(sp.aimAngle) * speed, vz, kicker, { isShot: mode === 'shot', isThroughBall: mode === 'cross' });
   kicker.kickAnim = 0.28;
   kicker.stealImmunity = 0.25;
-
-  if (mode === 'shot') {
-    stats[kicker.team].shots += 1;
-    if (callbacks?.onShot) callbacks.onShot(kicker, ball, power);
-  } else {
-    stats[kicker.team].passes += 1;
-    if (callbacks?.onPass) callbacks.onPass(kicker, ball);
-  }
+  if (mode === 'shot') { stats[kicker.team].shots += 1; cb?.onShot?.(kicker, ball, power); }
+  else { stats[kicker.team].passes += 1; cb?.onPass?.(kicker, ball); }
 }

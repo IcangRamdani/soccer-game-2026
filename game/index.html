@@ -11,7 +11,6 @@
   <main id="stage" class="stage">
     <canvas id="game-canvas" width="1280" height="800" aria-label="Pitch Fever: Winter Cup soccer match"></canvas>
 
-    <!-- Start / Title Overlay -->
     <section id="menu-overlay" class="overlay" aria-modal="true" role="dialog">
       <div class="card menu-card">
         <div class="badge-row">
@@ -21,15 +20,24 @@
         </div>
         <h1 class="game-title">PITCH FEVER</h1>
         <div class="cup-ribbon">WINTER CUP EDITION</div>
-        <p class="subtitle">Floodlight 5v5 soccer &bull; tournament, penalties, set pieces &amp; through-balls &bull; first to 3</p>
+        <p class="subtitle">Floodlight 5v5 soccer &bull; tournament, golden goal, penalties, radar &amp; through-balls</p>
 
         <div class="controls-grid">
           <div class="ctrl"><kbd>WASD</kbd> / <kbd>Arrows</kbd><span>Move &amp; Aim</span></div>
           <div class="ctrl"><kbd>Shift</kbd><span>Sprint (stamina)</span></div>
           <div class="ctrl"><kbd>X</kbd> / <kbd>Space</kbd><span>Lead Pass / Tackle</span></div>
-          <div class="ctrl"><kbd>C</kbd> / <kbd>E</kbd><span>Through-Ball (open lane)</span></div>
+          <div class="ctrl"><kbd>L</kbd> / <kbd>C</kbd><span>Through-Ball (open lane)</span></div>
           <div class="ctrl"><kbd>Z</kbd><span>Shoot (hold for power)</span></div>
           <div class="ctrl"><kbd>P</kbd> / <kbd>M</kbd><span>Pause / Mute Audio</span></div>
+        </div>
+
+        <div class="diff-bar" role="group" aria-label="AI Difficulty">
+          <span class="diff-label" id="diff-status">AI: PRO</span>
+          <div class="diff-pills">
+            <button class="diff-btn" data-diff="amateur" type="button">AMATEUR</button>
+            <button class="diff-btn active" data-diff="pro" type="button">PRO</button>
+            <button class="diff-btn" data-diff="worldclass" type="button">WORLD CLASS</button>
+          </div>
         </div>
 
         <div class="mode-actions">
@@ -40,7 +48,6 @@
       </div>
     </section>
 
-    <!-- Tournament Bracket Overlay -->
     <section id="bracket-overlay" class="overlay hidden" aria-modal="true" role="dialog">
       <div class="card bracket-card">
         <div class="bracket-header">
@@ -50,9 +57,7 @@
           </div>
           <div id="bracket-status" class="bracket-status">QUARTER-FINAL NEXT</div>
         </div>
-
         <div id="bracket-grid" class="bracket-grid"></div>
-
         <div class="btn-row">
           <button id="btn-cup-play" class="btn-primary" type="button">PLAY QUARTER-FINAL</button>
           <button id="btn-cup-menu" class="btn-secondary" type="button">MAIN MENU</button>
@@ -60,7 +65,6 @@
       </div>
     </section>
 
-    <!-- Pause Overlay -->
     <section id="pause-overlay" class="overlay hidden" aria-modal="true" role="dialog">
       <div class="card compact-card">
         <h2>MATCH PAUSED</h2>
@@ -73,11 +77,11 @@
       </div>
     </section>
 
-    <!-- Full-Time Result Overlay -->
     <section id="result-overlay" class="overlay hidden" aria-modal="true" role="dialog">
       <div class="card result-card">
         <div id="result-tag" class="result-tag">FULL TIME</div>
         <h2 id="result-headline" class="result-headline">REDCREST FC WINS!</h2>
+        <div id="result-cup-line" class="cup-win-line hidden">CHAMPIONS — lift the cup!</div>
 
         <div class="final-scoreline">
           <div class="team-col team-red">
@@ -91,32 +95,18 @@
           </div>
         </div>
 
+        <div class="scorers-box" aria-label="Goal scorers">
+          <div class="scorers-col scorers-red" id="scorers-red"></div>
+          <div class="scorers-mid">SCORERS</div>
+          <div class="scorers-col scorers-blue" id="scorers-blue"></div>
+        </div>
+
         <div class="stats-table" id="match-stats">
-          <div class="stat-row">
-            <span id="stat-shots-red">0</span>
-            <span class="stat-label">SHOTS</span>
-            <span id="stat-shots-blue">0</span>
-          </div>
-          <div class="stat-row">
-            <span id="stat-passes-red">0</span>
-            <span class="stat-label">PASSES</span>
-            <span id="stat-passes-blue">0</span>
-          </div>
-          <div class="stat-row">
-            <span id="stat-through-red">0</span>
-            <span class="stat-label">THROUGH-BALLS</span>
-            <span id="stat-through-blue">0</span>
-          </div>
-          <div class="stat-row">
-            <span id="stat-poss-red">50%</span>
-            <span class="stat-label">POSSESSION</span>
-            <span id="stat-poss-blue">50%</span>
-          </div>
-          <div class="stat-row">
-            <span id="stat-saves-red">0</span>
-            <span class="stat-label">GK SAVES</span>
-            <span id="stat-saves-blue">0</span>
-          </div>
+          <div class="stat-row"><span id="stat-shots-red">0</span><span class="stat-label">SHOTS</span><span id="stat-shots-blue">0</span></div>
+          <div class="stat-row"><span id="stat-passes-red">0</span><span class="stat-label">PASSES</span><span id="stat-passes-blue">0</span></div>
+          <div class="stat-row"><span id="stat-through-red">0</span><span class="stat-label">THROUGH-BALLS</span><span id="stat-through-blue">0</span></div>
+          <div class="stat-row"><span id="stat-poss-red">50%</span><span class="stat-label">POSSESSION</span><span id="stat-poss-blue">50%</span></div>
+          <div class="stat-row"><span id="stat-saves-red">0</span><span class="stat-label">GK SAVES</span><span id="stat-saves-blue">0</span></div>
         </div>
 
         <p id="result-clock-note" class="subtitle"></p>

@@ -1,4 +1,6 @@
-// Keyboard input manager: movement, sprint, pass/tackle, through-ball, charged shoot, pause, and mute.
+// Keyboard input manager: movement, sprint, pass/tackle, through-ball (L/C/E), charged shoot, pause, mute.
+
+const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export class InputManager {
   constructor(callbacks = {}) {
@@ -13,7 +15,6 @@ export class InputManager {
     this._onKeyDown = (e) => this._handleKeyDown(e);
     this._onKeyUp = (e) => this._handleKeyUp(e);
     this._onBlur = () => this._clearAll();
-
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
@@ -21,49 +22,21 @@ export class InputManager {
 
   _handleKeyDown(e) {
     const code = e.code;
-    if (
-      code === 'ArrowUp' ||
-      code === 'ArrowDown' ||
-      code === 'ArrowLeft' ||
-      code === 'ArrowRight' ||
-      code === 'Space'
-    ) {
-      e.preventDefault();
-    }
-
-    if (this.callbacks.onAnyGesture) {
-      this.callbacks.onAnyGesture();
-    }
-
+    if (PREVENT.has(code)) e.preventDefault();
+    this.callbacks.onAnyGesture?.();
     if (!e.repeat) {
-      if (code === 'KeyP' && this.callbacks.onTogglePause) {
-        this.callbacks.onTogglePause();
-        return;
-      }
-      if (code === 'KeyM' && this.callbacks.onToggleMute) {
-        this.callbacks.onToggleMute();
-        return;
-      }
-      if (code === 'Space' || code === 'KeyX') {
-        this.passQueued = true;
-      }
-      if (code === 'KeyC' || code === 'KeyE') {
-        this.throughQueued = true;
-      }
-      if (code === 'KeyZ') {
-        this.shotCharging = true;
-        this.shotCharge = 0.28;
-      }
+      if (code === 'KeyP' && this.callbacks.onTogglePause) { this.callbacks.onTogglePause(); return; }
+      if (code === 'KeyM' && this.callbacks.onToggleMute) { this.callbacks.onToggleMute(); return; }
+      if (code === 'Space' || code === 'KeyX') this.passQueued = true;
+      if (code === 'KeyC' || code === 'KeyE' || code === 'KeyL') this.throughQueued = true;
+      if (code === 'KeyZ') { this.shotCharging = true; this.shotCharge = 0.28; }
     }
-
     this.keys.add(code);
   }
 
   _handleKeyUp(e) {
-    const code = e.code;
-    this.keys.delete(code);
-
-    if (code === 'KeyZ' && this.shotCharging) {
+    this.keys.delete(e.code);
+    if (e.code === 'KeyZ' && this.shotCharging) {
       this.shotReleasePower = Math.max(0.32, Math.min(1, this.shotCharge));
       this.shotCharging = false;
       this.shotCharge = 0;
@@ -72,37 +45,21 @@ export class InputManager {
 
   _clearAll() {
     this.keys.clear();
-    this.passQueued = false;
-    this.throughQueued = false;
-    this.shotCharging = false;
-    this.shotCharge = 0;
-    this.shotReleasePower = null;
+    this.resetActionQueues();
   }
 
   update(dt) {
-    if (this.shotCharging) {
-      this.shotCharge = Math.min(1, this.shotCharge + dt * 1.65);
-    }
+    if (this.shotCharging) this.shotCharge = Math.min(1, this.shotCharge + dt * 1.65);
   }
 
   getMoveVector() {
-    let x = 0;
-    let y = 0;
-    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) x -= 1;
-    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) x += 1;
-    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) y -= 1;
-    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) y += 1;
+    let x = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0);
+    let y = (this.keys.has('ArrowDown') || this.keys.has('KeyS') ? 1 : 0) - (this.keys.has('ArrowUp') || this.keys.has('KeyW') ? 1 : 0);
     const len = Math.hypot(x, y);
-    if (len > 0) {
-      x /= len;
-      y /= len;
-    }
-    return { x, y };
+    return len > 0 ? { x: x / len, y: y / len } : { x: 0, y: 0 };
   }
 
-  isSprinting() {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-  }
+  isSprinting() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'); }
 
   consumePass() {
     if (!this.passQueued) return false;
@@ -118,9 +75,9 @@ export class InputManager {
 
   consumeShotRelease() {
     if (this.shotReleasePower === null) return null;
-    const power = this.shotReleasePower;
+    const p = this.shotReleasePower;
     this.shotReleasePower = null;
-    return power;
+    return p;
   }
 
   resetActionQueues() {
