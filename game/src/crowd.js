@@ -29,7 +29,7 @@ export class CrowdAndFX {
   _seedSnow() {
     this.snow.length = 0;
     const rand = makeRng(4242);
-    for (let i = 0; i < 72; i++) this.snow.push({ x: rand() * CANVAS_W, y: rand() * CANVAS_H, r: 1.2 + rand() * 1.8, vx: -10 - rand() * 18, vy: 18 + rand() * 26, alpha: 0.2 + rand() * 0.34 });
+    for (let i = 0; i < 110; i++) this.snow.push({ x: rand() * CANVAS_W, y: rand() * CANVAS_H, r: 1.4 + rand() * 2.1, vx: -12 - rand() * 18, vy: 20 + rand() * 28, alpha: 0.3 + rand() * 0.44 });
   }
   triggerGoal(team, clubName = null, badgeColor = null, bannerTitle = 'GOAL!') {
     this.celebrationTimer = 2.6; this.celebrationTeam = team; this.celebrationColor = badgeColor || (team === 'red' ? '#ef4444' : '#3b82f6');

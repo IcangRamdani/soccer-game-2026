@@ -1,4 +1,4 @@
-# Pitch Fever: Winter Cup — 11 named players, snow & wind, goal replays, first to 3
+# Pitch Fever: Winter Cup — 8 clubs, 3 formations, penalties, golden goal, 3 difficulties, first to 3
 
 [![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/IcangRamdani/soccer-game-2026/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)

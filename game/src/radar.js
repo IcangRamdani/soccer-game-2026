@@ -23,7 +23,7 @@ export function drawTacticalRadar(ctx, state, nowSec) {
   const lane = state.phase === 'playing' ? (throughPreview || (activeThroughLane?.timer > 0 ? activeThroughLane : null)) : null;
   if (lane) { ctx.fillStyle = '#fde047'; ctx.textAlign = 'right'; ctx.fillText('LANE OPEN', rx + rw, y + 10.5); }
 
-  ctx.fillStyle = '#14532d'; ctx.fillRect(rx, ry, rw, rh);
+  ctx.fillStyle = '#1b6040'; ctx.fillRect(rx, ry, rw, rh);
   ctx.strokeStyle = 'rgba(241,245,249,.55)'; ctx.lineWidth = 1; ctx.strokeRect(rx, ry, rw, rh);
   ctx.beginPath(); ctx.moveTo(rx + rw / 2, ry); ctx.lineTo(rx + rw / 2, ry + rh); ctx.stroke();
   ctx.beginPath(); ctx.arc(rx + rw / 2, ry + rh / 2, 12, 0, TAU); ctx.stroke();
@@ -32,9 +32,9 @@ export function drawTacticalRadar(ctx, state, nowSec) {
 
   if (lane) {
     const fx = mx(lane.fromX), fy = my(lane.fromY), tx = mx(lane.targetX ?? lane.toX), ty = my(lane.targetY ?? lane.toY);
-    ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2; ctx.setLineDash([4, 3]); ctx.lineDashOffset = -nowSec * 22;
+    ctx.save(); ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.3; ctx.setLineDash([4, 3]); ctx.lineDashOffset = -nowSec * 22;
     ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(tx, ty, 4.5, 0, TAU); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(tx, ty, 4.5, 0, TAU); ctx.stroke(); ctx.restore();
   }
   for (const p of players) {
     const px = mx(p.x), py2 = my(p.y);
@@ -46,11 +46,11 @@ export function drawTacticalRadar(ctx, state, nowSec) {
   ctx.beginPath(); ctx.arc(mx(ball.x), my(ball.y), 3.4, 0, TAU); ctx.fill(); ctx.stroke();
 
   if (state.phase === 'playing' && (throughPreview || (activeThroughLane?.timer > 0 && activeThroughLane.team === 'red'))) {
-    const tw = 400, th = 26, tx = (CANVAS_W - tw) / 2, ty = CANVAS_H - 64;
-    box(ctx, tx, ty, tw, th, 8, 'rgba(7,13,25,.94)', `rgba(56,189,248,${0.72 + 0.28 * Math.sin(nowSec * 9)})`, 1.8);
-    ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(tx + 16, ty + th / 2, 4.2, 0, TAU); ctx.fill();
+    const tw = 450, th = 26, tx = (CANVAS_W - tw) / 2, ty = CANVAS_H - 64;
+    box(ctx, tx, ty, tw, th, 8, 'rgba(7,13,25,.94)', `rgba(250,204,21,${0.72 + 0.28 * Math.sin(nowSec * 9)})`, 1.8);
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(tx + 16, ty + th / 2, 4.2, 0, TAU); ctx.fill();
     ctx.fillStyle = '#fde047'; ctx.font = '900 12px system-ui,sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Through-ball on! Press L to release the runner', tx + tw / 2 + 6, ty + th / 2 + 0.5);
+    ctx.fillText(state.goldenGoal ? 'GOLDEN GOAL! Through-ball lane open — press L to release!' : 'Through-ball on! Press L to release the runner', tx + tw / 2 + 6, ty + th / 2 + 0.5);
   }
   ctx.restore();
 }

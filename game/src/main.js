@@ -97,6 +97,7 @@ function setFormation(key) {
   rebuildTeams();
   syncSelectionLabels();
   if (state.phase === 'teamsheet') renderTeamSheetUI(state.sheetClubId);
+  if (state.phase === 'bracket' && state.tournament) renderBracketSheet(state.tournament.playerClubId);
 }
 
 function returnToMenu() {
@@ -230,6 +231,7 @@ function renderBracketUI(t) {
         buildFixtureRow(fx.homeId ? getClubById(fx.homeId) : null, fx.played ? fx.homeScore : null, fx.played ? fx.penHome : null, fx.winnerId === fx.homeId && !!fx.winnerId, fx.homeId === t.playerClubId),
         buildFixtureRow(fx.awayId ? getClubById(fx.awayId) : null, fx.played ? fx.awayScore : null, fx.played ? fx.penAway : null, fx.winnerId === fx.awayId && !!fx.winnerId, fx.awayId === t.playerClubId),
       );
+      if (fx.played && fx.penHome !== null) card.appendChild(mk('div', 'fx-note', `${fx.id}: ${fx.homeScore}-${fx.awayScore} (${fx.penHome}-${fx.penAway} pens)`));
       col.appendChild(card);
     });
     if (rIdx === 2) {
@@ -239,6 +241,19 @@ function renderBracketUI(t) {
     }
     grid.appendChild(col);
   });
+  renderBracketSheet(t.playerClubId);
+}
+
+function renderBracketSheet(clubId) {
+  const el = $('bracket-sheet'); if (!el) return;
+  el.replaceChildren();
+  const cl = getClubById(clubId), starters = new Set(pickStarters(clubId, state.formation, 'red').map((p) => p.num));
+  const hd = mk('div', 'bs-head'); hd.append(mk('span', '', `${cl.name} SQUAD (11)`), mk('span', '', state.formation)); el.appendChild(hd);
+  for (const p of getSquad(clubId)) {
+    const st = starters.has(p.num), row = mk('div', 'bs-row' + (st ? ' starter' : ''));
+    row.append(mk('span', 'sh-num', `#${p.num}`), mk('span', `sh-role r-${p.role}`, p.role), mk('span', 'sh-name', p.name), mk('span', 'sh-tag' + (st ? '' : ' sub'), st ? 'XI' : 'SUB'));
+    el.appendChild(row);
+  }
 }
 
 function buildFixtureRow(club, score, pen, isWin, isPl) {

@@ -62,9 +62,9 @@ export const skipReplay = (b) => { if (b) b.active = false; };
 
 export function drawReplayOverlay(ctx, b, nowSec) {
   if (!b || !b.active) return;
-  const prog = Math.min(1, b.elapsed / b.duration), s = b.scorer;
+  const prog = Math.min(1, b.elapsed / b.duration), s = b.scorer, gg = !!s?.golden;
   ctx.save();
-  ctx.strokeStyle = 'rgba(239,68,68,0.55)'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, CANVAS_W - 6, CANVAS_H - 6);
+  ctx.strokeStyle = gg ? 'rgba(250,204,21,0.65)' : 'rgba(239,68,68,0.55)'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, CANVAS_W - 6, CANVAS_H - 6);
 
   ctx.beginPath(); ctx.roundRect(20, 76, 134, 34, 8);
   ctx.fillStyle = 'rgba(7,13,25,0.94)'; ctx.fill(); ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.stroke();
@@ -72,15 +72,22 @@ export function drawReplayOverlay(ctx, b, nowSec) {
   ctx.beginPath(); ctx.arc(40, 93, 6, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = '900 16px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('REPLAY', 54, 93.5);
+  if (gg) {
+    ctx.beginPath(); ctx.roundRect(162, 76, 152, 34, 8);
+    ctx.fillStyle = 'rgba(30,20,4,0.94)'; ctx.fill(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fde047'; ctx.font = '900 14px system-ui,sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('GOLDEN GOAL', 238, 93.5);
+  }
 
-  const cw = 520, ch = 58, cx = (CANVAS_W - cw) / 2, cy = CANVAS_H - 98;
+  const cw = 560, ch = 58, cx = (CANVAS_W - cw) / 2, cy = CANVAS_H - 98;
   ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12);
-  ctx.fillStyle = 'rgba(7,13,25,0.94)'; ctx.fill(); ctx.strokeStyle = s?.badge || '#fde047'; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.fillStyle = 'rgba(7,13,25,0.94)'; ctx.fill(); ctx.strokeStyle = gg ? '#facc15' : (s?.badge || '#fde047'); ctx.lineWidth = 2.4; ctx.stroke();
   ctx.fillStyle = '#fde047'; ctx.font = '900 17px system-ui,sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(s ? `GOAL — ${s.name} (#${s.number}) • ${s.clubName}` : 'GOAL REPLAY', CANVAS_W / 2, cy + 20);
+  const lbl = s ? `${gg ? 'GOLDEN GOAL' : 'GOAL'} — ${s.name} (#${s.number}) • ${s.clubName}` : 'GOAL REPLAY';
+  ctx.fillText(lbl, CANVAS_W / 2, cy + 20);
   ctx.fillStyle = 'rgba(148,163,184,0.25)'; ctx.fillRect(cx + 24, cy + 36, cw - 48, 6);
-  ctx.fillStyle = '#ef4444'; ctx.fillRect(cx + 24, cy + 36, (cw - 48) * prog, 6);
+  ctx.fillStyle = gg ? '#facc15' : '#ef4444'; ctx.fillRect(cx + 24, cy + 36, (cw - 48) * prog, 6);
   ctx.fillStyle = '#cbd5e1'; ctx.font = '700 10px system-ui,sans-serif';
-  ctx.fillText('INSTANT REPLAY  •  PRESS ANY KEY OR CLICK TO SKIP', CANVAS_W / 2, cy + 50);
+  ctx.fillText(gg ? 'GOLDEN GOAL REPLAY  •  PRESS ANY KEY OR CLICK TO SKIP' : 'INSTANT REPLAY  •  PRESS ANY KEY OR CLICK TO SKIP', CANVAS_W / 2, cy + 50);
   ctx.restore();
 }

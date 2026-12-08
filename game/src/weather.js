@@ -53,13 +53,17 @@ export function getBallWindAccel(w, ball) {
 
 export function drawSnowDrifts(ctx, w) {
   if (!w || w.driftProgress <= 0) return;
-  const s = 0.55 + w.driftProgress * 0.55;
+  const s = 0.72 + w.driftProgress * 0.58;
   ctx.save();
   for (const m of w.drifts) {
-    ctx.fillStyle = `rgba(224,242,254,${0.18 + w.driftProgress * 0.24})`;
-    ctx.beginPath(); ctx.ellipse(m.x, m.y, m.rx * s, m.ry * s, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `rgba(248,250,252,${0.22 + w.driftProgress * 0.28})`;
-    ctx.beginPath(); ctx.ellipse(m.x, m.y + m.dy, m.rx * s * 0.65, m.ry * s * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    const rx = m.rx * s, ry = m.ry * s;
+    ctx.save(); ctx.translate(m.x, m.y); ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx);
+    g.addColorStop(0, `rgba(248,250,252,${0.48 + w.driftProgress * 0.3})`);
+    g.addColorStop(0.55, `rgba(224,242,254,${0.26 + w.driftProgress * 0.22})`);
+    g.addColorStop(1, 'rgba(224,242,254,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }

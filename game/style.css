@@ -34,11 +34,18 @@ kbd{display:inline-block;padding:3px 7px;font-family:inherit;font-size:11.5px;fo
 .btn-primary:hover,.btn-cup:hover,.btn-penalty:hover,.btn-secondary:hover{filter:brightness(1.09);transform:translateY(-1px)}
 button:focus-visible{outline:2px solid #fde047;outline-offset:2px}
 #bracket-overlay,#team-select-overlay,#team-sheet-overlay{background:rgba(6,12,24,.38);backdrop-filter:none;padding-top:52px}
-.bracket-card,.select-card{max-width:840px;padding:18px 24px}
+.select-card{max-width:840px;padding:18px 24px}
+.bracket-card{max-width:1048px;padding:14px 20px}
+.bracket-body{display:grid;grid-template-columns:1fr 276px;gap:14px;align-items:stretch;margin-bottom:10px}
+.bracket-sheet{background:rgba(10,18,34,.92);border:1px solid rgba(125,211,252,.22);border-radius:12px;padding:8px 10px;text-align:left;display:flex;flex-direction:column;gap:3px}
+.bs-head{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:900;color:#fde047;letter-spacing:.07em;padding-bottom:4px;border-bottom:1px solid rgba(125,211,252,.18);margin-bottom:2px}
+.bs-row{display:flex;align-items:center;gap:6px;padding:2.5px 6px;border-radius:6px;background:rgba(15,26,46,.82);border:1px solid rgba(148,163,184,.15);font-size:11px}
+.bs-row.starter{border-color:rgba(250,204,21,.52);background:rgba(28,42,72,.94)}
+.fx-note{font-size:10px;font-weight:900;color:#fde047;letter-spacing:.04em;margin-top:4px;padding-top:3px;border-top:1px dashed rgba(250,204,21,.35);text-align:right}
 .bracket-header{display:flex;align-items:center;justify-content:space-between;text-align:left;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(125,211,252,.18)}
 .bracket-title{font-size:24px;font-weight:900;letter-spacing:.04em;color:#f8fafc}
 .bracket-status{font-size:11.5px;font-weight:900;letter-spacing:.09em;color:#fde047;background:rgba(250,204,21,.14);border:1px solid rgba(250,204,21,.45);padding:6px 14px;border-radius:999px}
-.bracket-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:center;margin-bottom:14px}
+.bracket-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:center}
 .bracket-col{display:flex;flex-direction:column;gap:9px}
 .bracket-col-title{font-size:11px;font-weight:900;letter-spacing:.14em;color:#7dd3fc}
 .fx-card{background:rgba(15,26,46,.92);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:7px 10px;text-align:left}

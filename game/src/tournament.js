@@ -16,32 +16,22 @@ export const CLUBS = Object.freeze([
 ]);
 
 export const getClubById = (id) => CLUBS.find((cl) => cl.id === id) || CLUBS[0];
-
-function makeFixture(id, homeId, awayId) {
-  return { id, homeId, awayId, homeScore: null, awayScore: null, penHome: null, penAway: null, winnerId: null, played: false };
-}
+const makeFixture = (id, homeId, awayId) => ({ id, homeId, awayId, homeScore: null, awayScore: null, penHome: null, penAway: null, winnerId: null, played: false });
 
 export function createTournament(playerClubId = 'redcrest') {
   const o = CLUBS.filter((cl) => cl.id !== playerClubId).map((cl) => cl.id);
   return {
-    playerClubId,
-    roundIndex: 0,
-    roundNames: ['QUARTER-FINALS', 'SEMI-FINALS', 'WINTER CUP FINAL'],
+    playerClubId, roundIndex: 0, roundNames: ['QUARTER-FINALS', 'SEMI-FINALS', 'WINTER CUP FINAL'],
     rounds: [
       [makeFixture('QF1', playerClubId, o[0]), makeFixture('QF2', o[1], o[2]), makeFixture('QF3', o[3], o[4]), makeFixture('QF4', o[5], o[6])],
       [makeFixture('SF1', null, null), makeFixture('SF2', null, null)],
       [makeFixture('FIN', null, null)],
     ],
-    championId: null,
-    playerEliminated: false,
-    seed: 202612,
+    championId: null, playerEliminated: false, seed: 205223,
   };
 }
 
-function nextRand(t) {
-  t.seed = (t.seed * 16807) % 2147483647;
-  return (t.seed - 1) / 2147483646;
-}
+const nextRand = (t) => ((t.seed = (t.seed * 16807) % 2147483647) - 1) / 2147483646;
 
 export function getPlayerCurrentMatch(t) {
   if (!t || t.playerEliminated || t.roundIndex >= 3) return null;
@@ -50,50 +40,28 @@ export function getPlayerCurrentMatch(t) {
 
 export function getPlayerOpponentClub(t) {
   const m = getPlayerCurrentMatch(t);
-  if (!m) return CLUBS[1];
-  return getClubById(m.homeId === t.playerClubId ? m.awayId : m.homeId);
+  return m ? getClubById(m.homeId === t.playerClubId ? m.awayId : m.homeId) : CLUBS[1];
 }
 
-function advanceRound(t, roundIdx) {
-  const cur = t.rounds[roundIdx];
-  for (const fx of cur) {
-    if (!fx.played && fx.homeId && fx.awayId) simulateFixture(t, fx);
-  }
-  if (roundIdx < 2) {
-    const next = t.rounds[roundIdx + 1];
-    for (let i = 0; i < next.length; i++) {
-      next[i].homeId = cur[i * 2].winnerId;
-      next[i].awayId = cur[i * 2 + 1].winnerId;
-    }
-  } else {
-    t.championId = cur[0].winnerId;
-  }
+function advanceRound(t, rIdx) {
+  const cur = t.rounds[rIdx];
+  for (const fx of cur) if (!fx.played && fx.homeId && fx.awayId) simulateFixture(t, fx);
+  if (rIdx < 2) {
+    const nxt = t.rounds[rIdx + 1];
+    for (let i = 0; i < nxt.length; i++) { nxt[i].homeId = cur[i * 2].winnerId; nxt[i].awayId = cur[i * 2 + 1].winnerId; }
+  } else t.championId = cur[0].winnerId;
 }
 
-export function recordPlayerMatchResult(t, playerGoals, oppGoals, penPlayer = null, penOpp = null) {
+export function recordPlayerMatchResult(t, pGoals, oGoals, penP = null, penO = null) {
   const m = getPlayerCurrentMatch(t);
   if (!m) return;
-  const isHome = m.homeId === t.playerClubId;
-  m.homeScore = isHome ? playerGoals : oppGoals;
-  m.awayScore = isHome ? oppGoals : playerGoals;
-  m.penHome = isHome ? penPlayer : penOpp;
-  m.penAway = isHome ? penOpp : penPlayer;
-  m.played = true;
-
-  const won = playerGoals > oppGoals || (playerGoals === oppGoals && penPlayer !== null && penOpp !== null && penPlayer > penOpp);
-  m.winnerId = won ? t.playerClubId : (isHome ? m.awayId : m.homeId);
-
+  const isH = m.homeId === t.playerClubId;
+  Object.assign(m, { homeScore: isH ? pGoals : oGoals, awayScore: isH ? oGoals : pGoals, penHome: isH ? penP : penO, penAway: isH ? penO : penP, played: true });
+  const won = pGoals > oGoals || (pGoals === oGoals && penP !== null && penO !== null && penP > penO);
+  m.winnerId = won ? t.playerClubId : (isH ? m.awayId : m.homeId);
   advanceRound(t, t.roundIndex);
-  if (!won) {
-    t.playerEliminated = true;
-    while (t.roundIndex < 2) {
-      t.roundIndex += 1;
-      advanceRound(t, t.roundIndex);
-    }
-    t.roundIndex = 3;
-  } else {
-    t.roundIndex += 1;
-  }
+  if (!won) { t.playerEliminated = true; while (t.roundIndex < 2) advanceRound(t, ++t.roundIndex); t.roundIndex = 3; }
+  else t.roundIndex += 1;
 }
 
 function simulateFixture(t, fx) {
@@ -101,20 +69,9 @@ function simulateFixture(t, fx) {
   let hs = Math.min(3, Math.floor((nextRand(t) + Math.max(0, bias)) * 3.3));
   let as = Math.min(3, Math.floor((nextRand(t) + Math.max(0, -bias)) * 3.3));
   if (hs === 3 && as === 3) as = 2;
-  fx.homeScore = hs;
-  fx.awayScore = as;
-  fx.played = true;
-  if (hs !== as) {
-    fx.winnerId = hs > as ? fx.homeId : fx.awayId;
-  } else {
-    const homePen = nextRand(t) + bias * 0.4 >= 0.5;
-    fx.penHome = homePen ? 4 : 3;
-    fx.penAway = homePen ? 3 : 4;
-    fx.winnerId = homePen ? fx.homeId : fx.awayId;
-  }
+  fx.homeScore = hs; fx.awayScore = as; fx.played = true;
+  if (hs !== as) fx.winnerId = hs > as ? fx.homeId : fx.awayId;
+  else { const hp = nextRand(t) + bias * 0.4 >= 0.5; fx.penHome = hp ? 4 : 3; fx.penAway = hp ? 3 : 4; fx.winnerId = hp ? fx.homeId : fx.awayId; }
 }
 
-export function getRoundBannerLabel(t) {
-  if (!t) return 'FRIENDLY';
-  return ['CUP QF', 'CUP SEMI', 'CUP FINAL'][t.roundIndex] || 'WINTER CUP';
-}
+export const getRoundBannerLabel = (t) => !t ? 'FRIENDLY' : (['CUP QF', 'CUP SEMI', 'CUP FINAL'][t.roundIndex] || 'WINTER CUP');
