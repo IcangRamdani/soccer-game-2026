@@ -1,6 +1,7 @@
 // 2.5D Ball physics: rolling friction, lofted arc, post bounces, net containment, corner & goal detection.
 
 import { PITCH, getGoalPosts } from './pitch.js';
+import { getBallWindAccel } from './weather.js';
 
 const GRAVITY = 560, GROUND_DRAG = 1.44, AIR_DRAG = 0.25;
 const BOUNCE_REST = 0.56, POST_REST = 0.82, BOARD_REST = 0.68;
@@ -47,7 +48,7 @@ function containInNet(b, side, allowScoring) {
   else if (b.y > PITCH.goalBottom - b.radius) { b.y = PITCH.goalBottom - b.radius; b.vy = -Math.abs(b.vy) * 0.25; }
 }
 
-export function updateBallPhysics(b, dt, allowScoring, cb) {
+export function updateBallPhysics(b, dt, allowScoring, cb, weather = null) {
   if (b.kickLockTimer > 0) b.kickLockTimer = Math.max(0, b.kickLockTimer - dt);
 
   const speed = Math.hypot(b.vx, b.vy);
@@ -67,6 +68,11 @@ export function updateBallPhysics(b, dt, allowScoring, cb) {
     return null;
   }
 
+  if (weather) {
+    const wa = getBallWindAccel(weather, b);
+    b.vx += wa.ax * dt;
+    b.vy += wa.ay * dt;
+  }
   b.x += b.vx * dt;
   b.y += b.vy * dt;
   if (b.z > 0 || b.vz !== 0) {

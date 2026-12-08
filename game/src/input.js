@@ -23,10 +23,11 @@ export class InputManager {
   _handleKeyDown(e) {
     const code = e.code;
     if (PREVENT.has(code)) e.preventDefault();
-    this.callbacks.onAnyGesture?.();
+    if (this.callbacks.onAnyGesture?.(code)) return;
     if (!e.repeat) {
       if (code === 'KeyP' && this.callbacks.onTogglePause) { this.callbacks.onTogglePause(); return; }
       if (code === 'KeyM' && this.callbacks.onToggleMute) { this.callbacks.onToggleMute(); return; }
+      if (code === 'KeyR' && this.callbacks.onRestart) { this.callbacks.onRestart(); return; }
       if (code === 'Space' || code === 'KeyX') this.passQueued = true;
       if (code === 'KeyC' || code === 'KeyE' || code === 'KeyL') this.throughQueued = true;
       if (code === 'KeyZ') { this.shotCharging = true; this.shotCharge = 0.28; }
